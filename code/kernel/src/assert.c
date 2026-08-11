@@ -1,3 +1,9 @@
+/**
+ * @file assert.c
+ * @brief kernel_panic(): print file/line/function/condition and halt.
+ *
+ * Used by the assert() macro in assert.h.
+ */
 #include "assert.h"
 #include "interrupt.h"
 #include "printk.h"

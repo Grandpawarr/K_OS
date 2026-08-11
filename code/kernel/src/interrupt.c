@@ -196,7 +196,7 @@ static void make_idt_table(struct idt_desc *p_dest, uint32_t attr, void *func) {
 static void idt_init(void) {
     uint32_t attr;
     int intr_entry_size = sizeof(intr_entry) / 4;
-    TRACE_STR("intr_enrty_size: ");
+    TRACE_STR("intr_entry_size: ");
     TRACE_INT(intr_entry_size);
     TRACE_STR("\n");
 
@@ -262,15 +262,12 @@ static void idt_init(void) {
  * - Slave  IMR = 0x33 (0011_0011b): unmask IRQ10 / IRQ11 / IRQ14 / IRQ15
  *   (the four IDE channels); IRQ8 / 9 / 12 / 13 masked.
  *
- * @par Initialization sequence (per PIC)
- * | Command Word | Value (M / S) | Meaning |
- * |:------------:|:-------------:|:-----------------------------------------------|
- * | ICW1         | 0x11 / 0x11   | Start init; edge-triggered; ICW4 required |
- * | ICW2         | 0x20 / 0x28   | Remap IRQ0-7 → vec 0x20-0x27, IRQ8-15 →
- * 0x28-0x2F | | ICW3         | 0x04 / 0x02   | Slave wired to master IRQ2 /
- * slave identity = 2 | | ICW4         | 0x01 / 0x01   | 8086/88 mode; manual
- * (normal) EOI               | | IMR          | 0xFA / 0x33   | See unmask
- * summary above                        |
+ * @par Initialization sequence (master / slave)
+ * - ICW1 = 0x11 / 0x11 : start init; edge-triggered; ICW4 required
+ * - ICW2 = 0x20 / 0x28 : remap IRQ0-7 to vec 0x20-0x27, IRQ8-15 to 0x28-0x2F
+ * - ICW3 = 0x04 / 0x02 : slave wired to master IRQ2 / slave identity = 2
+ * - ICW4 = 0x01 / 0x01 : 8086/88 mode; manual (normal) EOI
+ * - IMR  = 0xFA / 0x33 : see unmask summary above
  *
  * @note To enable another IRQ later, clear its bit in the master or slave IMR.
  *

@@ -8,16 +8,23 @@
 //=========================
 // define
 //=========================
-#define INODE_CNT_MAX  (SECTOR_SIZE * 8) /**< Inodes per ptn (a 1-sector bitmap).*/
-#define INODE_PER_SEC  (SECTOR_SIZE / sizeof(struct inode_hd)) /**< On-disk inodes/sector.*/
-#define BLOCK_SIZE     (4096)         /**< Data block size in bytes (8 sectors). */
-#define DIR_PER_BLK    (BLOCK_SIZE / sizeof(struct dirent)) /**< Dir entries per block.*/
-#define FS_MAGIC       (0x19890604)   /**< Super-block magic of a formatted ptn.  */
-#define FILE_NAME_MAX  (16)           /**< Max file-name length.                  */
-#define PATH_DEPTH_MAX (16)           /**< Max path nesting depth.                */
-#define ROOT_DIR_MAX   (10)           /**< Max entries in the in-memory root dir. */
+#define INODE_CNT_MAX                                                          \
+    (SECTOR_SIZE * 8) /**< Inodes per ptn (a 1-sector bitmap).*/
+#define INODE_PER_SEC                                                          \
+    (SECTOR_SIZE / sizeof(struct inode_hd)) /**< On-disk inodes/sector.*/
+#define BLOCK_SIZE (4096) /**< Data block size in bytes (8 sectors). */
+#define DIR_PER_BLK                                                            \
+    (BLOCK_SIZE / sizeof(struct dirent)) /**< Dir entries per block.*/
+#define FS_MAGIC (0x19890604) /**< Super-block magic of a formatted ptn.  */
+#define FILE_NAME_MAX  (16)   /**< Max file-name length.                  */
+#define PATH_DEPTH_MAX (16)   /**< Max path nesting depth.                */
+#define ROOT_DIR_MAX   (10)   /**< Max entries in the in-memory root dir. */
 
-enum file_types { FT_UNKNOWN, FT_FILE, FT_DIR }; /**< Directory-entry file types. */
+enum file_types {
+    FT_UNKNOWN,
+    FT_FILE,
+    FT_DIR
+}; /**< Directory-entry file types. */
 
 //=========================
 // struct
@@ -57,19 +64,37 @@ struct dirstream {
 //=========================
 // external variable
 //=========================
-extern struct dirstream root_dir;            /**< The in-memory root directory. */
-extern struct dirent root_blk[ROOT_DIR_MAX]; /**< Root directory's data block.  */
+extern struct dirstream root_dir; /**< The in-memory root directory. */
+extern struct dirent
+    root_blk[ROOT_DIR_MAX]; /**< Root directory's data block.  */
 
 //=========================
 // function
 //=========================
-/** @brief Lay out an empty file system on @p ptn. */
+/**
+ * @brief Lay out an empty file system on @p ptn and write it to disk.
+ *
+ * @param ptn  Partition to format.
+ */
 void fs_format(struct ide_ptn *ptn);
-/** @brief Mount a formatted partition under the root directory. */
+
+/**
+ * @brief Mount a formatted partition under the root directory.
+ *
+ * @param ptn  Partition to mount (must already be formatted).
+ */
 void fs_mount(struct ide_ptn *ptn);
-/** @brief Remove a partition's entry from the root directory. */
+
+/**
+ * @brief Remove a mounted partition's entry from the root directory.
+ *
+ * @param ptn  Partition to unmount.
+ */
 void fs_unmount(struct ide_ptn *ptn);
-/** @brief Initialise the file system; call once at startup. */
+
+/**
+ * @brief Initialise the file system; call once at startup, after @ref ide_init.
+ */
 void fs_init(void);
 
 #endif

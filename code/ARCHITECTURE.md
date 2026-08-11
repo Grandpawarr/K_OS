@@ -277,7 +277,7 @@ Page Directory（PD）位於 `0x0010_0000`：
 
 ```
 mem_init() → intr_init() → syscall_init() → timer_init()
-→ kthread_init() → printk_init() → 開中斷 → ide_init()
+→ kthread_init() → printk_init() → 開中斷 → ide_init() → fs_init()
 ```
 
 | 子系統 | 檔案 | 說明 |
@@ -291,7 +291,7 @@ mem_init() → intr_init() → syscall_init() → timer_init()
 | 核心輸出 | `printk.c` / `print.s` / `stdio.c` | `printk`：thread-safe 格式化輸出（1024-byte buffer）；底層為 VGA 文字模式組語例程 |
 | 斷言 | `assert.c` | `assert()` 失敗時 `kernel_panic` 印出檔名/行號/函式並停機 |
 | IDE 驅動 | `ide.c` | ATA PIO 讀寫；每 channel 一把 mutex 序列化存取、semaphore 等待磁碟 IRQ；開機掃描 MBR 分割表建立 `ptn_list` |
-| 檔案系統 | `fs.h`（進行中） | 已定義 superblock（magic `0x19890604`）、inode（13 個 block 指標）、dirent、4 KB block；實作尚未開始 |
+| 檔案系統 | `fs.c` | superblock（magic `0x19890604`）、inode（13 個直接 block 指標，無間接指標）、dirent、4 KB block；已實作分割區格式化（`fs_format`）、掛載/卸載（`fs_mount` / `fs_unmount`）與常駐記憶體的根目錄；檔案讀寫 API 尚未實作 |
 
 ### 記憶體管理位址配置
 
@@ -300,6 +300,23 @@ mem_init() → intr_init() → syscall_init() → timer_init()
 | `0xC0076000` | 實體頁 bitmap（`PADDR_BITMAP_BASE`） |
 | `0xC0096000` | 核心虛擬位址 bitmap（`K_VADDR_BITMAP_BASE`） |
 | `0xC0100000` | 核心堆積起點（`K_HEAP_START`） |
+
+### 檔案系統磁碟佈局
+
+每個分割區格式化（`fs_format`）後的磁區配置，LBA 相對於分割區起點 `start_lba`：
+
+| 相對 LBA | 內容 | 長度 |
+|---|---|---|
+| +0 | boot sector（保留） | 1 sector |
+| +1 | super block | 1 sector |
+| +2 | inode bitmap | 1 sector（最多 4096 個 inode） |
+| +3 起 | inode table | `inode_table_sec` sectors |
+| 接續 | block bitmap | `blk_btmp_sec` sectors |
+| `blk_lba` 起 | data blocks | 每 block 4 KB（8 sectors） |
+
+根目錄不落在任何分割區上：其 inode 與資料塊常駐記憶體（`root_dir` / `root_blk`）。
+每個掛載的分割區以子目錄項目掛在根目錄下，並分配一段全域 inode 編號區間
+（inode 0 保留給根目錄）。
 
 ---
 

@@ -88,13 +88,13 @@ static struct mutex mlock_pgtable;
  * to the page directory itself, making 0xFFFFF000 the virtual address
  * of the page directory base.
  *
- * Page dictory size is 4 byte
+ * Each page-directory entry is 4 bytes.
  *
  * PDE = 0xFFC0,0000 + 0x3FF * 0x1000 + vaddr[31:22] * 4
  *     = 0xFFFF,F000 + vaddr[31:22] * 4
  *
  * 0xffc0,0000 = Virtual starting address of all Page Table mapping regions
- * 0x3ff => PTE[1023] point to page dircetory
+ * 0x3ff => PDE[1023] points to the page directory itself
  *
  * @param vaddr  Virtual address to look up.
  * @return       Pointer to the PDE corresponding to vaddr.
@@ -357,7 +357,7 @@ static void page_release(struct v_pool *vp, struct p_pool *pp, void *vaddr,
         mutex_unlock(&mlock_pgtable);
     }
 
-    /* Release virtuall memory */
+    /* Release virtual memory */
     mutex_lock(&vp->mlock);
     vaddr_release(vp, vaddr_start, pg_cnt);
     mutex_unlock(&vp->mlock);
@@ -380,7 +380,7 @@ static void pool_init(uint32_t mem_total_size) {
     TRACE_INT(mem_total_size);
     TRACE_STR("\n");
 
-    /* 1. Alculate the physical memory size for kernel and user. */
+    /* 1. Calculate the physical memory size for kernel and user. */
     uint32_t page_table_size = PG_SIZE * 256;
     uint32_t used_mem = page_table_size + 0x100000;
     uint32_t free_mem = mem_total_size - used_mem;
@@ -436,7 +436,7 @@ static void pool_init(uint32_t mem_total_size) {
     TRACE_INT((uint32_t)u_p_pool.paddr_bitmap.bits);
     TRACE_STR("\n");
 
-    // phusical pool lock
+    // physical pool lock
     mutex_init(&k_p_pool.mlock);
     mutex_init(&u_p_pool.mlock);
 

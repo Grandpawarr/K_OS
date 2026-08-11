@@ -168,7 +168,7 @@ void kthread_exit(void) {
 
     struct task_struct *task = kthread_current();
 
-    /* For schedular */
+    /* For scheduler */
     task->status = TASK_DIED;
     list_remove(&task->task_tag);
     list_remove(&task->task_all_tag);

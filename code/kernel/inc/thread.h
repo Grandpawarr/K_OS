@@ -78,29 +78,31 @@ struct task_struct
  * **Stack Memory Layout (x86 grows downwards):**
  * @verbatim
  * High Address ->  +----------------+
- * |     fn_arg     | Argument 2 for kernel_thread
- * +----------------+
- * |       fn       | Argument 1 for kernel_thread
- * +----------------+
- * | unused_retaddr | Dummy return address
- * +----------------+
- * |    kthread     | EIP popped by switch_to (Entry point)
- * +----------------+
- * |      esi       | Pushed by switch_to
- * +----------------+
- * |      edi       | Pushed by switch_to
- * +----------------+
- * |      ebx       | Pushed by switch_to
- * Low Address  ->  +----------------+
- * (esp)          |      ebp       | Pushed by switch_to
- * +----------------+
+ *                  |     fn_arg     | Argument 2 for kernel_thread
+ *                  +----------------+
+ *                  |       fn       | Argument 1 for kernel_thread
+ *                  +----------------+
+ *                  | unused_retaddr | Dummy return address
+ *                  +----------------+
+ *                  |    kthread     | EIP popped by switch_to (entry point)
+ *                  +----------------+
+ *                  |      esi       | Pushed by switch_to
+ *                  +----------------+
+ *                  |      edi       | Pushed by switch_to
+ *                  +----------------+
+ *                  |      ebx       | Pushed by switch_to
+ *                  +----------------+
+ * Low Address  ->  |      ebp       | Pushed by switch_to  <- esp
+ *                  +----------------+
  * @endverbatim
  */
 struct kstack_switch
 {
-    /** * @name Callee-saved registers (System V ABI for x86 32-bit)
+    /**
+     * @name Callee-saved registers (System V ABI for x86 32-bit)
      * @brief The `switch_to` function must preserve these registers.
-     * * They are pushed in reverse order (esi, edi, ebx, ebp) so `ebp`
+     *
+     * They are pushed in reverse order (esi, edi, ebx, ebp) so `ebp`
      * sits at the lowest address, aligning perfectly with this struct.
      */
     uint32_t ebp;

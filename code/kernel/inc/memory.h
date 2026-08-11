@@ -20,7 +20,7 @@
 #define PG_P_0 (0x0 << 0)  // page not present
 #define PG_P_1 (0x1 << 0)  // page is present
 #define PG_RW_R (0x0 << 1) // read only
-#define PG_RW_W (0x1 << 1) // write only
+#define PG_RW_W (0x1 << 1) // read/write
 #define PG_US_S (0x0 << 2) // supervisor
 #define PG_US_U (0x1 << 2) // user
 
@@ -43,7 +43,7 @@ enum pool_flags {
 /**
  * @brief Bitmap physical base address (128KB).
  *
- * Each bit manages 4KB, 128KB can maitain 4GB.
+ * Each bit manages 4KB, 128KB can maintain 4GB.
  */
 #define PADDR_BITMAP_BASE (0xC0076000)
 

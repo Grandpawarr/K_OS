@@ -1,3 +1,9 @@
+/**
+ * @file printk.c
+ * @brief Thread-safe formatted kernel console output.
+ *
+ * External function contracts are documented in printk.h.
+ */
 #include "printk.h"
 #include "stdio.h"
 #include "print.h"

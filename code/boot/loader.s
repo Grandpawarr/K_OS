@@ -95,7 +95,7 @@ e820:
     cmp ebx, 0x0        
     jne e820
 
-; find the max adress
+; find the max address
     mov ebx, ards_buf   ; base address of ARDS
     xor edx, edx        ; for max address
     mov cx, [ards_nr]   ; loop count
@@ -227,7 +227,7 @@ clear_page_dir_loop:
     loop clear_page_dir_loop
 
 ; Create page directory entry(PDE)
-; enrty 0 and 768 point to page table 0
+; entry 0 and 768 point to page table 0
     mov eax, PAGE_TABLE_ADDR            ; page table 0 in 0x0010_1000
     or eax, PG_US_S | PG_RW_W | PG_P    ; only supervisor | read and write | in memory
     mov esi, 0                          ; index of entry

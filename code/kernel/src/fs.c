@@ -26,7 +26,7 @@
 //=========================
 // debugging
 //=========================
-#define DEBUG
+// #define DEBUG
 
 #ifdef DEBUG
     #define pr_debug(fmt, ...) printk(fmt, ##__VA_ARGS__)
@@ -48,17 +48,17 @@ struct super_block {
     uint32_t magic; /**< @c FS_MAGIC; marks the partition as formatted. */
 
     /* inode */
-    uint32_t inode_cnt;      /**< Total inodes (@c INODE_CNT_MAX).      */
-    uint32_t inode_btmp_lba; /**< LBA of the inode bitmap.             */
-    uint32_t inode_btmp_sec; /**< Inode-bitmap length in sectors.      */
+    uint32_t inode_cnt;       /**< Total inodes (@c INODE_CNT_MAX).      */
+    uint32_t inode_btmp_lba;  /**< LBA of the inode bitmap.             */
+    uint32_t inode_btmp_sec;  /**< Inode-bitmap length in sectors.      */
     uint32_t inode_table_lba; /**< LBA of the inode table.             */
     uint32_t inode_table_sec; /**< Inode-table length in sectors.      */
 
     /* data block */
-    uint32_t blk_cnt;     /**< Total allocatable data blocks.          */
+    uint32_t blk_cnt;      /**< Total allocatable data blocks.          */
     uint32_t blk_btmp_lba; /**< LBA of the block bitmap.               */
     uint32_t blk_btmp_sec; /**< Block-bitmap length in sectors.        */
-    uint32_t blk_lba;     /**< LBA of the first data block.            */
+    uint32_t blk_lba;      /**< LBA of the first data block.            */
 
     uint8_t pad[472];      /**< Pad the super block out to one sector.  */
 } __attribute__((packed)); /**< Match the on-disk layout; no padding.   */
@@ -173,7 +173,7 @@ void fs_format(struct ide_ptn *ptn) {
     root->i_block[0] = sb.blk_lba;
     ide_write(ptn->hd, sb.inode_table_lba, buf, 1);
 
-    /* 3. Reset k bitmap */
+    /* 3. Reset block bitmap */
     memset(buf, 0, buf_size);
 
     // for root dir

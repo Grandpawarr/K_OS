@@ -10,17 +10,17 @@
 //=========================
 // debugging
 //=========================
-#define DEGUG (0)
+#define DEBUG (0)
 #define TRACE_STR(x)    \
     do                  \
     {                   \
-        if (DEGUG)      \
+        if (DEBUG)      \
             put_str(x); \
     } while (0)
 #define TRACE_INT(x)    \
     do                  \
     {                   \
-        if (DEGUG)      \
+        if (DEBUG)      \
             put_int(x); \
     } while (0)
 

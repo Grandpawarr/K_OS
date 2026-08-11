@@ -1,6 +1,6 @@
 # K_OS
 
-K_OS 是一個從零開始打造的 x86（IA-32）32-bit 教學用作業系統，從 MBR、Bootloader、保護模式、分頁機制，一路實作到核心的記憶體管理、中斷與系統呼叫（`int 0x80`）、執行緒排程（RR）、同步原語（spinlock / mutex / semaphore）、`printk` 與 IDE 硬碟驅動，目前正在實作檔案系統。開發與測試環境使用 [Bochs 2.8](https://bochs.sourceforge.io/) x86 模擬器。
+K_OS 是一個從零開始打造的 x86（IA-32）32-bit 教學用作業系統，從 MBR、Bootloader、保護模式、分頁機制，一路實作到核心的記憶體管理、中斷與系統呼叫（`int 0x80`）、執行緒排程（RR）、同步原語（spinlock / mutex / semaphore）、`printk` 與 IDE 硬碟驅動，目前正在實作檔案系統（已完成分割區格式化與掛載，檔案讀寫 API 進行中）。開發與測試環境使用 [Bochs 2.8](https://bochs.sourceforge.io/) x86 模擬器。
 
 ```
 BIOS → MBR (0x7C00) → Loader (0x0A00) → Protected Mode → Paging → Kernel (0xC0001000)
@@ -162,14 +162,19 @@ bochs -q -f .bochsrc
 ### 預期畫面
 
 開機過程依序印出 `1 MBR` → `2 Loader` → `3 Protected` → `4 Paging` → `5 Kernel`，
-進入核心後執行 `test_all()` 中啟用的測試（預設為 IDE 讀寫測試）：
+進入核心後 `fs_init()` 會格式化／掛載資料碟上的分割區，再執行 `test_all()`
+中啟用的測試（預設為檔案系統測試 `test_fs`）。輸出類似下面（分割區名稱與數量
+依 `80mb.img` 的分割方式而異）：
 
 ```
 Kernel main()
 ...
-Test ide
-before write:0x0, 0x0
-after write:0x95, 0x27
+fs_init +++
+sdb_1 mount:inode base=1, root dir size: 72
+test_fs +++
+root_dir:. .. sdb_1
+...
+test_fs ---
 ```
 
 ---
@@ -188,7 +193,7 @@ bochs -q -f .bochsrc
 
 ### 切換測試項目
 
-要執行哪些子系統測試由 `code/test/src/test_all.c` 控制，取消註解即可啟用：
+要執行哪些子系統測試由 `code/test/src/test_all.c` 控制，取消註解即可啟用（節錄）：
 
 ```c
 void test_all(void) {
@@ -202,7 +207,8 @@ void test_all(void) {
     // test_printk();      /* printk.h + stdio.h */
     // test_concurrency();
     // assert(1 == 2);     /* assert.h */
-    test_ide();            /* ide.h（讀寫 ata0-slave） */
+    // test_ide();         /* ide.h（讀寫 ata0-slave） */
+    test_fs();             /* fs.h（格式化/掛載資料碟分割區） */
 }
 ```
 

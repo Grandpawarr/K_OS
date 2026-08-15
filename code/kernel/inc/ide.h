@@ -58,16 +58,16 @@ struct ide_ptn {
     struct list_elem ptn_tag; /**< Link node for @ref ptn_list.            */
 
     /* For file system */
-    uint32_t inode_base;       /**< First global inode number for this ptn. */
-    uint32_t inode_cnt;        /**< Total inodes on the partition.          */
-    uint32_t inode_btmp_lba;   /**< LBA of the inode bitmap.                */
-    struct bitmap inode_btmp;  /**< In-memory copy of the inode bitmap.     */
-    uint32_t inode_table_lba;  /**< LBA of the inode table.                 */
-    uint32_t blk_btmp_lba;     /**< LBA of the block bitmap.                */
-    struct bitmap blk_btmp;    /**< In-memory copy of the block bitmap.     */
-    uint32_t blk_lba;          /**< LBA of the first data block.            */
-    struct list open_inodes;   /**< Currently-open inodes on this ptn.      */
-    struct mutex mlock;        /**< Serialises file-system access.          */
+    uint32_t inode_base;      /**< First global inode number for this ptn. */
+    uint32_t inode_cnt;       /**< Total inodes on the partition.          */
+    uint32_t inode_btmp_lba;  /**< LBA of the inode bitmap.                */
+    struct bitmap inode_btmp; /**< In-memory copy of the inode bitmap.     */
+    uint32_t inode_table_lba; /**< LBA of the inode table.                 */
+    uint32_t blk_btmp_lba;    /**< LBA of the block bitmap.                */
+    struct bitmap blk_btmp;   /**< In-memory copy of the block bitmap.     */
+    uint32_t blk_lba;         /**< LBA of the first data block.            */
+    struct list open_inodes;  /**< Currently-open inodes on this ptn.      */
+    struct mutex mlock;       /**< Serialises file-system access.          */
 };
 
 /**
@@ -116,7 +116,7 @@ void ide_read(struct ide_hd *hd, uint32_t lba, void *dst, uint32_t cnt);
  * @brief Write @p cnt sectors from @p src starting at @p lba (blocking PIO).
  *
  * @param hd   Target disk.
- * @param lba  28-bit starting LBA.
+ * @param lba  32-bit starting LBA.
  * @param src  Source buffer of at least @p cnt * @c SECTOR_SIZE bytes.
  * @param cnt  Number of sectors to write.
  */

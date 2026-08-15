@@ -36,7 +36,7 @@ K_OS/
 ## 環境需求
 
 | 工具 | 用途 | 版本參考 |
-|---|---|---|
+| --- | --- | --- |
 | `nasm` | 組譯 MBR / Loader / 核心組語 | 任意近代版本 |
 | `gcc`（含 32-bit multilib） | 編譯核心 C 程式碼（`-m32`） | 任意近代版本 |
 | `ld`（binutils） | 連結核心 ELF | 任意近代版本 |
@@ -101,7 +101,7 @@ make all
 會依序產出三個檔案到 `out/`：
 
 | 檔案 | 內容 | 寫入磁區 (LBA) |
-|---|---|---|
+| --- | --- | --- |
 | `mbr.bin` | MBR 開機磁區（512 bytes，結尾 `0x55AA`） | 0 |
 | `loader.bin` | 第二階段 Bootloader | 1 ~ 4 |
 | `kernel.bin` | 核心 ELF | 5 ~ 204 |
@@ -150,7 +150,7 @@ bochs -q -f .bochsrc
 常用 debugger 指令：
 
 | 指令 | 功能 |
-|---|---|
+| --- | --- |
 | `c` | 繼續執行 |
 | `Ctrl-C` | 中斷執行回到 debugger |
 | `b 0x7c00` | 在實體位址設中斷點（如 MBR 進入點） |
@@ -217,7 +217,7 @@ void test_all(void) {
 ## 疑難排解
 
 | 症狀 | 原因與解法 |
-|---|---|
+| --- | --- |
 | `gcc: error: ... -m32` 或缺 32-bit header | 未安裝 multilib：`sudo apt install gcc-multilib` |
 | `error: 'bool' cannot be defined via 'typedef'` | GCC 15 起預設 C23，`bool` 成為關鍵字，與 `lib/inc/stdbool.h` 衝突。makefile 的 `CFLAGS` 已加 `-std=gnu11`，勿移除（`.vscode` 的 `cStandard` 只影響 IntelliSense，不影響實際編譯） |
 | `No rule to make target 'build/xxx.o'` | makefile 列出的 `.o` 找不到對應原始檔，確認 `.c`/`.s` 位於規則涵蓋的 `*/src/` 目錄（曾發生檔案誤放 `inc/` 且檔名帶隱藏字元） |
@@ -264,3 +264,4 @@ void test_all(void) {
   - add 80mb.img + .bochsrc setting
   - ide + test_ide
   - fs + test_fs
+  - inode - internal functions

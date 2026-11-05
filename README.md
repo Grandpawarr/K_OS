@@ -4,9 +4,6 @@ IA-32（x86 32-bit）單核心教學作業系統。包含開機程式、分頁�
 排程、鎖、VGA 與 ATA PIO；檔案系統目前只有格式化與掛載，檔案 API 尚未完成。
 
 - [架構與限制](code/ARCHITECTURE.md)
-- [面試自我檢測](code/INTERVIEW.md)
-- [2026-11-04 修改紀錄](Log/log_2026-11-04.md)
-- [2026-11-05 修改紀錄](Log/log_2026-11-05.md)
 
 ## 腳本分工
 
@@ -141,4 +138,4 @@ GitHub Actions 提供 Ubuntu／macOS 及 Fedora 44 container 測試；未 push �
 `bochs-2.8/` 保留 gen.sh 與本機映像；執行時使用套件管理員安裝的 Bochs 及 set.sh 產生的設定。
 磁碟映像曾進入 Git 歷史；目前的忽略規則與取消追蹤不會移除歷史內容。
 
-目前仍是 ring 0、單核心教學 OS；`inode.c` 未接入建置。詳細驗證範圍與限制見 [log](Log/log_2026-11-05.md)。
+目前仍是 ring 0、單核心教學 OS；`inode.c` 未接入建置。限制見[架構文件](code/ARCHITECTURE.md)。

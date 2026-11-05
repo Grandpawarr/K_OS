@@ -10,3 +10,6 @@ Download/
 __pycache__/
 *.img
 *.img.lock
+
+/Log/
+/code/INTERVIEW.md

@@ -198,9 +198,9 @@ def main():
         print('GUI 能否顯示仍取決於 X11／SDL2 及登入環境。')
         return
     runtime = ROOT / '.runtime'
-    config = runtime / ('bochsrc-headless' if args.headless else 'bochsrc')
+    config = ROOT / 'bochs-2.8' / ('.bochsrc-headless' if args.headless else '.bochsrc')
     if args.action == 'configure':
-        runtime.mkdir(exist_ok=True)
+        config.parent.mkdir(exist_ok=True)
         write_config(config, args.headless)
         create_images(ROOT / 'bochs-2.8')
         print(f'Generated {config}；缺少的映像已建立，請編譯後執行 sh bochs-2.8/gen.sh。')
@@ -213,6 +213,7 @@ def main():
             raise RuntimeError('缺少映像；先執行 ./set.sh，再 make -C code all 與 sh bochs-2.8/gen.sh。')
     if sys.platform != 'darwin' and not args.headless and not os.environ.get('DISPLAY'):
         raise RuntimeError('沒有 DISPLAY；請在桌面／SSH X11 forwarding 執行，或使用 ./run.sh --headless。')
+    runtime.mkdir(exist_ok=True)
     with (runtime / 'run.lock').open('w') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

@@ -1,6 +1,6 @@
 # K_OS 架構
 
-建置、磁碟準備與測試選擇見[README](../README.md)。`../set.sh` 會建立缺少的映像，並依 Linux／macOS 產生 `.runtime/bochsrc`，`../run.sh` 僅負責啟動。本核心只支援單 CPU、
+建置、磁碟準備與測試選擇見[README](../README.md)。`../set.sh` 會建立缺少的映像，並依 Linux／macOS 產生 `bochs-2.8/.bochsrc`（路徑相對專案根目錄），`../run.sh` 僅負責啟動。本核心只支援單 CPU、
 32-bit 保護模式，所有執行緒均在 ring 0，共用頁表。
 
 ## 開機

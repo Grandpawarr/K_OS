@@ -94,7 +94,8 @@ class PortableTest(unittest.TestCase):
              patch.object(dev.subprocess, 'run') as run:
             dev.main()
             root = Path(tmp)
-            self.assertTrue((root / '.runtime/bochsrc').is_file())
+            config = root / 'bochs-2.8/.bochsrc'
+            self.assertTrue(config.is_file())
             boot, data = [root / 'bochs-2.8' / name for name in ['60mb.img', '80mb.img']]
             self.assertGreaterEqual(boot.stat().st_size, 104960)
             with data.open('rb') as image:
@@ -109,7 +110,33 @@ class PortableTest(unittest.TestCase):
             self.assertGreaterEqual(boot.stat().st_size, 104960)
             self.assertEqual(data.read_bytes(), b'existing data')
             self.assertFalse((root / 'code/build').exists())
+            original_config = config.read_bytes()
+            with patch.object(dev.sys, 'argv', ['dev.py', 'configure', '--headless']):
+                dev.main()
+            self.assertIn('display_library: nogui', (root / 'bochs-2.8/.bochsrc-headless').read_text())
+            self.assertEqual(config.read_bytes(), original_config)
+            self.assertFalse((root / '.runtime/bochsrc').exists())
             run.assert_not_called()
+
+    def test_run_uses_config_in_bochs_directory(self):
+        for mode, filename in [([], '.bochsrc'), (['--headless'], '.bochsrc-headless')]:
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory(prefix='kos launch ') as tmp, \
+                 patch.object(dev, 'ROOT', Path(tmp)), \
+                 patch.object(dev.sys, 'argv', ['dev.py', 'run', *mode]), \
+                 patch.dict(os.environ, {'DISPLAY': ':0'}), \
+                 patch.object(dev, 'bochs_command', return_value='bochs'), \
+                 patch.object(dev, 'bochs_info', return_value=[]), \
+                 patch.object(dev.subprocess, 'Popen') as popen:
+                disk = Path(tmp) / 'bochs-2.8'
+                disk.mkdir()
+                config = disk / filename
+                config.touch()
+                for name in ['60mb.img', '80mb.img']:
+                    (disk / name).touch()
+                popen.return_value.wait.return_value = 0
+                dev.main()
+                popen.assert_called_once_with(['bochs', '-q', '-f', str(config)],
+                                              cwd=Path(tmp) / '.runtime')
 
     def test_missing_linux_library_is_reported(self):
         result = subprocess.CompletedProcess([], 0, 'libX11.so => not found', '')

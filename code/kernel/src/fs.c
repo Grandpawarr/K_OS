@@ -4,6 +4,7 @@
 #include "memory.h"
 #include "printk.h"
 #include "string.h"
+#include "stddef.h"
 
 /**
  * @file fs.c
@@ -18,7 +19,8 @@
  *     ...               block bitmap   (blk_btmp_sec sectors)
  *     blk_lba ...       data blocks    (BLOCK_SIZE bytes each)
  *
- * Inodes hold 13 direct block pointers and no indirection. The root directory
+ * Inodes reserve 12 direct pointers and one single-indirect pointer (WIP).
+ * The root directory
  * is memory-resident (@ref root_dir / @ref root_blk); every mounted partition
  * is added to it as a sub-directory entry.
  */
@@ -83,8 +85,9 @@ static void root_dir_init() {
     struct inode_sys *root_inode =
         (struct inode_sys *)sys_malloc(sizeof(struct inode_sys));
 
+    assert(root_inode != NULL);
     struct dirent *dir = (struct dirent *)root_blk;
-    memset(dir, 0, BLOCK_SIZE);
+    memset(dir, 0, sizeof(root_blk));
 
     /* Init "." */
     memcpy(dir->filename, ".", 1);
@@ -121,7 +124,7 @@ static void root_dir_init() {
  * @param ptn  Partition to format.
  */
 void fs_format(struct ide_ptn *ptn) {
-    struct super_block sb;
+    struct super_block sb = {0};
 
     /* 1. Init super block */
     sb.magic = FS_MAGIC;
@@ -135,13 +138,14 @@ void fs_format(struct ide_ptn *ptn) {
 
     // 1b. init super block: data block
     uint32_t used_sec = 2 + sb.inode_btmp_sec + sb.inode_table_sec;
+    assert(ptn->sec_cnt > used_sec + BLOCK_SIZE / SECTOR_SIZE);
     uint32_t free_sec = ptn->sec_cnt - used_sec;
-    sb.blk_cnt = free_sec * SECTOR_SIZE / BLOCK_SIZE;
+    sb.blk_cnt = free_sec / (BLOCK_SIZE / SECTOR_SIZE);
     sb.blk_btmp_lba = sb.inode_table_lba + sb.inode_table_sec;
     sb.blk_btmp_sec = DIV_ROUND_UP(sb.blk_cnt, SECTOR_SIZE * 8);
 
     // init super block: data block must exclude bitmap for block
-    sb.blk_cnt = (free_sec - sb.blk_btmp_sec) * SECTOR_SIZE / BLOCK_SIZE;
+    sb.blk_cnt = (free_sec - sb.blk_btmp_sec) / (BLOCK_SIZE / SECTOR_SIZE);
 
     // init super block: data block
     sb.blk_lba = sb.blk_btmp_lba + sb.blk_btmp_sec;
@@ -158,7 +162,10 @@ void fs_format(struct ide_ptn *ptn) {
     /* 2. Reset inode bitmap */
     // The block bitmap is larger than the inode bitmap
     uint32_t buf_size = sb.blk_btmp_sec * SECTOR_SIZE;
+    if (buf_size < BLOCK_SIZE)
+        buf_size = BLOCK_SIZE;
     uint8_t *buf = (uint8_t *)sys_malloc(buf_size); // temporary bitmap
+    assert(buf != NULL);
     memset(buf, 0, buf_size);
 
     // for root dir
@@ -167,6 +174,8 @@ void fs_format(struct ide_ptn *ptn) {
 
     // set inode table for root dir
     memset(buf, 0, buf_size);
+    for (uint32_t i = 0; i < sb.inode_table_sec; i++)
+        ide_write(ptn->hd, sb.inode_table_lba + i, buf, 1);
     struct inode_hd *root = (struct inode_hd *)buf;
     root->i_no = 0;
     root->i_size = sizeof(struct dirent) * 2;
@@ -179,22 +188,9 @@ void fs_format(struct ide_ptn *ptn) {
     // for root dir
     buf[0] = 0x01;
 
-    /*
-     * Mark every bit past the last real block as "used" so the allocator
-     * never returns a block that does not exist: fill the tail of the
-     * bitmap's final sector with 0xFF, then re-clear the bits that map to
-     * real blocks in the last partially-filled byte.
-     */
-    uint32_t last_byte = sb.blk_cnt / 8; // byte holding the boundary bit
-    uint32_t last_bit = sb.blk_cnt % 8;  // boundary bit within that byte
-    uint32_t last_size =
-        SECTOR_SIZE - (last_byte % SECTOR_SIZE); // bytes to end of sector
-    memset(&buf[last_byte], 0xFF, last_size);
-    int idx = 0;
-    while (idx <= last_bit) {
-        buf[last_byte] &= ~(1 << idx);
-        idx++;
-    }
+    /* All bits outside the partition must stay unavailable. */
+    for (uint32_t i = sb.blk_cnt; i < sb.blk_btmp_sec * SECTOR_SIZE * 8; i++)
+        buf[i / 8] |= 1u << (i % 8);
     ide_write(ptn->hd, sb.blk_btmp_lba, buf, sb.blk_btmp_sec);
 
     // set root dir data block
@@ -213,7 +209,7 @@ void fs_format(struct ide_ptn *ptn) {
     dir->f_type = FT_DIR;
 
     // write to hd
-    ide_write(ptn->hd, sb.blk_lba, buf, 1);
+    ide_write(ptn->hd, sb.blk_lba, buf, BLOCK_SIZE / SECTOR_SIZE);
 
     sys_free(buf);
 }
@@ -231,19 +227,39 @@ void fs_mount(struct ide_ptn *ptn) {
     struct super_block *sb;
     static uint32_t inode_max = 0;
 
-    // pr_debug("%s +++\n", __func__);
+    if (ptn->inode_btmp.bits != NULL)
+        return; /* Already mounted. */
 
     /* Init partition table */
     // get super block
     sb = (struct super_block *)sys_malloc(sizeof(struct super_block));
+    assert(sb != NULL);
     ide_read(ptn->hd, ptn->start_lba + 1, sb, 1);
+    /* Reject malformed lengths before allocation or disk reads. */
+    uint32_t end = ptn->start_lba + ptn->sec_cnt;
+    if (sb->magic != FS_MAGIC || sb->inode_cnt != INODE_CNT_MAX ||
+        sb->inode_btmp_sec != 1 ||
+        sb->inode_btmp_lba != ptn->start_lba + 2 ||
+        sb->inode_table_lba != ptn->start_lba + 3 ||
+        sb->inode_table_sec != INODE_CNT_MAX / INODE_PER_SEC ||
+        sb->blk_btmp_lba != sb->inode_table_lba + sb->inode_table_sec ||
+        sb->blk_btmp_lba >= end || sb->blk_btmp_sec == 0 ||
+        sb->blk_btmp_sec > end - sb->blk_btmp_lba ||
+        sb->blk_lba != sb->blk_btmp_lba + sb->blk_btmp_sec ||
+        sb->blk_cnt == 0 || sb->blk_cnt > (end - sb->blk_lba) / (BLOCK_SIZE / SECTOR_SIZE) ||
+        sb->blk_btmp_sec < DIV_ROUND_UP(sb->blk_cnt, SECTOR_SIZE * 8)) {
+        printk("%s: invalid superblock; skipped\n", ptn->name);
+        sys_free(sb);
+        return;
+    }
 
     /* set inode */
     ptn->inode_cnt = sb->inode_cnt;
     ptn->inode_btmp_lba = sb->inode_btmp_lba;
     ptn->inode_btmp.len = sb->inode_btmp_sec * SECTOR_SIZE;
     ptn->inode_btmp.bits = (uint8_t *)sys_malloc(ptn->inode_btmp.len);
-    ide_read(ptn->hd, ptn->inode_btmp_lba, ptn->blk_btmp.bits,
+    assert(ptn->inode_btmp.bits != NULL);
+    ide_read(ptn->hd, ptn->inode_btmp_lba, ptn->inode_btmp.bits,
              sb->inode_btmp_sec);
     ptn->inode_table_lba = sb->inode_table_lba;
 
@@ -251,6 +267,7 @@ void fs_mount(struct ide_ptn *ptn) {
     ptn->blk_btmp_lba = sb->blk_btmp_lba;
     ptn->blk_btmp.len = sb->blk_btmp_sec * SECTOR_SIZE;
     ptn->blk_btmp.bits = (uint8_t *)sys_malloc(ptn->blk_btmp.len);
+    assert(ptn->blk_btmp.bits != NULL);
     ide_read(ptn->hd, ptn->blk_btmp_lba, ptn->blk_btmp.bits, sb->blk_btmp_sec);
     ptn->blk_lba = sb->blk_lba;
 
@@ -270,7 +287,6 @@ void fs_mount(struct ide_ptn *ptn) {
 
     /* Add to dir */
     struct dirent *dir = (struct dirent *)root_dir.inode->i_block[0];
-    // max idx = 4096 / 24 = 170 (round down)
     int dir_idx = 0;
     while (dir_idx < ROOT_DIR_MAX) {
         if (FT_UNKNOWN == (dir + dir_idx)->f_type) {
@@ -298,12 +314,16 @@ void fs_mount(struct ide_ptn *ptn) {
 void fs_unmount(struct ide_ptn *ptn) {
     // remove from root dir
     struct dirent *dir = (struct dirent *)root_dir.inode->i_block[0];
-    // max idx = 4096 / 24 = 170 (round down)
     int dir_idx = 0;
     while (dir_idx < ROOT_DIR_MAX) {
         if (!strcmp((dir + dir_idx)->filename, ptn->name)) {
             (dir + dir_idx)->f_type = FT_UNKNOWN;
             root_dir.inode->i_size -= sizeof(struct dirent);
+            assert(list_empty(&ptn->open_inodes));
+            sys_free(ptn->inode_btmp.bits);
+            sys_free(ptn->blk_btmp.bits);
+            ptn->inode_btmp.bits = NULL;
+            ptn->blk_btmp.bits = NULL;
             pr_debug("%s unmount:root dir size: %d\n",
                      (dir + dir_idx)->filename, root_dir.inode->i_size);
             break;
@@ -315,8 +335,8 @@ void fs_unmount(struct ide_ptn *ptn) {
 /**
  * @brief Initialise the file system: build the root dir and mount every ptn.
  *
- * Formats any partition whose super-block magic does not match @c FS_MAGIC,
- * then mounts each one. Call once during kernel startup, after @ref ide_init.
+ * Skips unknown filesystems; formatting must be requested explicitly.
+ * Call once during kernel startup, after @ref ide_init.
  */
 void fs_init() {
     struct ide_ptn *ptn;
@@ -334,6 +354,7 @@ void fs_init() {
     }
 
     struct super_block *sb_buf = (struct super_block *)sys_malloc(SECTOR_SIZE);
+    assert(sb_buf != NULL);
 
     // parsing each partition
     cur_elem = ptn_list.head.next;
@@ -346,7 +367,9 @@ void fs_init() {
 
         // check file system
         if (FS_MAGIC != sb_buf->magic) {
-            fs_format(ptn);
+            printk("%s: unformatted/unknown filesystem; skipped\n", ptn->name);
+            cur_elem = cur_elem->next;
+            continue;
         }
 
         // mount each partition

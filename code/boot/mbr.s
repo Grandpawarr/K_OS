@@ -93,28 +93,32 @@ read_hd:
     mov al, 0x20    ; ATA(read sectors with retry)
     out dx, al
 
-; step 4 : polling status
-    polling:
-        nop             ; hardware delay
-        in al, dx
-        and al, 0x88    ; status register: [3]DRQ/[7]:BSY
-        cmp al, 0x08    ; Data is ready and not busy
-                        ; result store in EFLAGS(zf bit)
-        jnz polling     ; keep polling
-
-; step 5 : read data from hard disk
-    mov al, cl
-    mov dx, 256     ; sector count * 512 / 2 
-                    ; (2 byte for each read)
-    mul dx          ; ax = ax * dx (only support ax)
-    mov cx, ax      ; cx = total loop time
+; ATA READ SECTORS presents one sector per DRQ handshake.
+    movzx ecx, cl
+.next_sector:
+    push cx
+    mov dx, 0x1f7
+.wait_ready:
+    in al, dx
+    test al, 0x21                  ; ERR or device fault
+    jnz .disk_error
+    and al, 0x88
+    cmp al, 0x08
+    jne .wait_ready
+    mov cx, 256
     mov dx, 0x1f0
-    read:
-        in ax, dx
-        mov [bx], ax
-        add bx, 2
-        loop read
+.read_word:
+    in ax, dx
+    mov [bx], ax
+    add bx, 2
+    loop .read_word
+    pop cx
+    loop .next_sector
     ret
+.disk_error:
+    cli
+    hlt
+    jmp .disk_error
 
 ;-------------------------
 ; Data

@@ -29,7 +29,7 @@
 //=========================
 // global variable
 //=========================
-uint32_t jiffies; /**< @copydoc jiffies */
+volatile uint32_t jiffies; /**< @copydoc jiffies */
 
 //=========================
 // internal functions
@@ -95,7 +95,7 @@ static void timer_handler(void) {
 uint32_t msecs_to_jiffies(uint32_t ms) { return (ms * 1000 / SYS_TICK_US); }
 
 /** @brief Convert microseconds to jiffies. @see timer.h */
-uint32_t usecs_to_jiffies(uint32_t us) { return (us / SYS_TICK_US); }
+uint32_t usecs_to_jiffies(uint32_t us) { return us / SYS_TICK_US + (us % SYS_TICK_US != 0); }
 
 /** @brief Convert jiffies to milliseconds. @see timer.h */
 uint32_t jiffies_to_msecs(uint32_t js) { return (js * SYS_TICK_US / 1000); }
@@ -113,7 +113,7 @@ void msleep(uint32_t ms) {
     }
 }
 
-/** @brief Sleep for at least @p us microseconds. @see timer.h */
+/** @brief Wait for the rounded-up number of timer ticks. @see timer.h */
 void usleep(uint32_t us) {
     uint32_t sleep_ticks = usecs_to_jiffies(us);
     uint32_t start_tick = jiffies;

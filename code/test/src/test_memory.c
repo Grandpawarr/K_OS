@@ -3,25 +3,7 @@
 #include "list.h"
 #include "print.h"
 
-/*===== Bitmap state verification ======
- *
- * Break point: b 0x1036
- *
- * Physical bitmap (x 0xC007_6000):
- *   => 0x0000_007F = 111_1111
- *   => 7 pages allocated: vaddr1[3] + vaddr3[3] + sys_malloc[1]
- *
- * Kernel virtual bitmap (x 0xC009_6000):
- *   => 0x0000_038F = 11_1000_1111
- *   => bit 0~2  : vaddr1[3]
- *   => bit 3    : sys_malloc[1]
- *   => bit 4~6  : None
- *   => bit 7~9  : vaddr3[3]
- *
- * Note: virtual bitmap has 3 extra bits vs physical bitmap
- *       because vaddr2 allocation failed after marking virtual pages,
- *       leaving a hole at bit 4~6 with no corresponding physical pages.
- */
+/* Manual allocation demo; exact addresses depend on prior allocations. */
 void test_memory(bool test_free, bool test_list_flag)
 {
     /*===== 1. Test page malloc ======*/

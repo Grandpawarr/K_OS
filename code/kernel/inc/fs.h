@@ -29,11 +29,11 @@ enum file_types {
 //=========================
 // struct
 //=========================
-/** @brief On-disk inode: number, byte size and 13 direct block pointers. */
+/** @brief On-disk inode: number, byte size and 12 direct pointers and one single-indirect pointer (WIP). */
 struct inode_hd {
     uint32_t i_no;        /**< Inode number.                          */
     uint32_t i_size;      /**< File size in bytes.                    */
-    uint32_t i_block[13]; /**< Direct data-block LBAs (no indirect).  */
+    uint32_t i_block[13]; /**< 12 direct LBAs + one indirect table LBA.  */
 };
 
 /** @brief In-memory inode: an @ref inode_hd plus open-file bookkeeping. */

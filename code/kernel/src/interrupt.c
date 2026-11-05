@@ -90,19 +90,14 @@ char *intr_name[IDT_VEC_MAX + 1];
 /**
  * @brief Default handler invoked for every unregistered interrupt.
  *
- * Spurious IRQs from the 8259A PIC (vectors 0x27 and 0x2F) are silently
- * discarded. All other unhandled interrupts print a diagnostic banner
+ * Spurious IRQs are filtered by kernel.s before this handler.
+ * Unhandled interrupts print a diagnostic banner
  * (vector number, symbolic name, and — for page faults — the faulting
  * virtual address from CR2) then spin-halt the system.
  *
  * @param vec  Interrupt vector number delivered by the CPU.
  */
 static void intr_general_handler(uint8_t vec) {
-    /* Spurious interrupt from master (0x27) or slave (0x2F) PIC — ignore */
-    if (vec == 0x27 || vec == 0x2F) {
-        return;
-    }
-
     /* Print diagnostic banner */
     put_str("\n!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n");
     put_str("    vector number: 0x");
@@ -167,7 +162,7 @@ static void make_idt_table(struct idt_desc *p_dest, uint32_t attr, void *func) {
 
     /* Extract P bit and DPL from the GDT attribute (bits[7:5]),
      * then OR in 0x0E to set the gate type to 32-bit interrupt gate. */
-    p_dest->attribute = (attr >> 8) & 0xE0 | 0x0E;
+    p_dest->attribute = ((attr >> 8) & 0xE0) | 0x0E;
 
     /* Upper 16 bits of the handler address */
     p_dest->offset_2 = ((uint32_t)func & 0xFFFF0000) >> 16;
@@ -307,9 +302,9 @@ bool intr_get_status(void) {
 
 void intr_set_status(bool intr_status) {
     if (true == intr_status) {
-        asm volatile("sti");
+        asm volatile("sti" ::: "memory");
     } else {
-        asm volatile("cli");
+        asm volatile("cli" ::: "memory");
     }
 }
 

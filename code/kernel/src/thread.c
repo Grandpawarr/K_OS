@@ -8,6 +8,7 @@
  */
 
 #include "thread.h"
+#include "assert.h"
 #include "interrupt.h"
 #include "list.h"
 #include "memory.h"
@@ -35,6 +36,7 @@
 // global variable
 //=========================
 struct list task_ready_list;     /**< @copydoc task_ready_list */
+static struct list dead_tasks;
 struct list task_all_list;       /**< @copydoc task_all_list */
 struct task_struct *g_main_task; /**< PCB of the bootstrap (main) thread. */
 struct task_struct *g_idle_task; /**< @copydoc g_idle_task */
@@ -60,6 +62,7 @@ static void kernel_thread(threadfn fn, void *fn_arg) {
 
     intr_set_status(true);
     fn(fn_arg);
+    kthread_exit();
 }
 
 /**
@@ -80,28 +83,25 @@ static void main_thread_init(void) {
     strcpy(g_main_task->name, "main");
     g_main_task->stack_magic = 0x19880802;
 
-    /* start for scheduling */
-    kthread_run(g_main_task);
+    g_main_task->status = TASK_RUNNING;
+    g_main_task->time_slice = SCHED_RR_TIME_SLICE;
+    list_append(&task_all_list, &g_main_task->task_all_tag);
 }
 
-/**
- * @brief Idle thread payload: run only when nothing else is ready.
- *
- * Prints a heartbeat, blocks itself, and halts the CPU until the next
- * interrupt. The scheduler unblocks it whenever the ready list drains.
- *
- * @param arg Unused.
- */
+/* Reclaim dead stacks only after their owners have switched away. */
 static void idle_thread(void *arg) {
-    uint32_t count = 0;
+    (void)arg;
     while (1) {
-
-        // set_cursor(80);
-        // put_str("idle:0x");
-        // put_int(count++);
-
-        kthread_block(TASK_BLOCKED);
-        asm volatile("sti; hlt" : : : "memory");
+        intr_set_status(false);
+        if (list_empty(&dead_tasks)) {
+            kthread_block(TASK_BLOCKED);
+            asm volatile("sti; hlt" ::: "memory");
+        } else {
+            struct task_struct *dead = elem2entry(
+                struct task_struct, task_tag, list_pop(&dead_tasks));
+            intr_set_status(true);
+            page_free(PF_KERNEL, dead, 1);
+        }
     }
 }
 
@@ -118,6 +118,8 @@ struct task_struct *kthread_current(void) {
 
 struct task_struct *kthread_create(threadfn fn, void *fn_arg, char *name) {
     struct task_struct *task = page_malloc(PF_KERNEL, NULL, 1);
+    assert(task != NULL);
+    assert(fn != NULL && name != NULL && strlen(name) < sizeof(task->name));
 
     TRACE_STR("task_struct: 0x");
     TRACE_INT((uint32_t)task);
@@ -160,29 +162,18 @@ void kthread_run(struct task_struct *task) {
 }
 
 void kthread_exit(void) {
-    /* Backup status of interrupt */
-    bool intr_stat = intr_get_status();
-
-    /* Disable interrupt */
     intr_set_status(false);
-
     struct task_struct *task = kthread_current();
-
-    /* For scheduler */
     task->status = TASK_DIED;
-    list_remove(&task->task_tag);
     list_remove(&task->task_all_tag);
-
-    /* free page for PCB */
+    /* A running thread is already absent from the ready queue. */
     if (task != g_main_task) {
-        page_free(PF_KERNEL, task, 1);
+        list_append(&dead_tasks, &task->task_tag);
+        kthread_unblock(g_idle_task);
     }
-
-    /* descheduled */
     schedule();
-
-    /* restore status of interrupt */
-    intr_set_status(intr_stat);
+    PANIC("dead thread resumed");
+    for (;;) {}
 }
 
 void kthread_block(enum task_status stat) {
@@ -245,6 +236,7 @@ void kthread_yield(void) {
 void kthread_init(void) {
     list_init(&task_ready_list);
     list_init(&task_all_list);
+    list_init(&dead_tasks);
 
     g_idle_task = kthread_create(idle_thread, NULL, "idle");
     kthread_run(g_idle_task);

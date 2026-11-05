@@ -4,9 +4,8 @@
  * @brief Inline wrappers for x86 I/O port instructions (IN / OUT).
  *
  * All functions compile down to a single x86 instruction.
- * The @c volatile qualifier prevents the compiler from reordering or
- * eliminating port accesses, which is mandatory for memory-mapped and
- * port-mapped hardware registers.
+ * asm volatile preserves the port operation; it is not a general memory
+ * barrier. The block transfers use a memory clobber for their buffers.
  *
  * @version 0.1
  * @date 2026-06-30
@@ -23,7 +22,7 @@
  *
  * Emits the @c outb instruction:
  * @code
- *   outb  ax, dx       ; AX = data, DX = port
+ *   out dx, al        ; AL = data, DX = port (Intel syntax)
  * @endcode
  *
  * @param port  16-bit I/O port address (0x0000 – 0xFFFF).
@@ -64,7 +63,7 @@ static inline void outw(uint16_t port, uint16_t data) {
  *       in registers across the call.
  */
 static inline void outsw(uint16_t port, const void *addr, uint32_t cnt) {
-    asm volatile("cld; rep outsw" : "+S"(addr), "+c"(cnt) : "d"(port));
+    asm volatile("cld; rep outsw" : "+S"(addr), "+c"(cnt) : "d"(port) : "memory");
 }
 
 /**

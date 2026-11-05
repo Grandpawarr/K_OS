@@ -40,5 +40,7 @@ void test_all(void) {
     // test_ide();
 
     /* fs.h */
+    test_regression();
     test_fs();
+    // test_fs_format(); /* DESTRUCTIVE: disposable images only. */
 }

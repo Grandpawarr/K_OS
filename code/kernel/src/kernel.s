@@ -27,16 +27,39 @@ intr_%1_entry:
     push gs
     pushad                      ; backup 8 registers
 
-    ; 8259A EOI
-    mov al,0x20                 ; EOI
-    out 0xA0,al                 ; EOI to slave
-    out 0x20,al                 ; EOI to master
+    ; Filter spurious IRQs before EOI; exceptions do not acknowledge the PIC.
+%if %1 == 0x27 || %1 == 0x2F
+    mov al, 0x0B
+%if %1 == 0x27
+    out 0x20, al
+    in al, 0x20
+%else
+    out 0xA0, al
+    in al, 0xA0
+%endif
+    test al, 0x80
+    jnz %%real_irq
+%if %1 == 0x2F
+    mov al, 0x20
+    out 0x20, al                 ; acknowledge only the cascade
+%endif
+    jmp %%restore
+%%real_irq:
+%endif
+%if %1 >= 0x20 && %1 <= 0x2F
+    mov al, 0x20
+%if %1 >= 0x28
+    out 0xA0, al
+%endif
+    out 0x20, al
+%endif
 
     push %1                     ; interrupt number
     call [intr_func + %1 * 4]   ; call the external function
     add esp, 4                  ; clear argument in stack
 
 ; restore registers
+%%restore:
     popad                       ; restore 8 registers
     pop gs
     pop fs

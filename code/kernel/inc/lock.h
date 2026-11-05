@@ -80,22 +80,13 @@ struct semaphore
  */
 void spin_lock_init(struct spinlock *lock);
 
-/**
- * @brief Acquire a spinlock, yielding the CPU while it is contended.
- *
- * Spins on an atomic @ref xchg until it observes the lock free and claims it.
- * While waiting it calls @ref kthread_yield so other threads can make progress
- * (and release the lock) instead of burning the whole time slice.
- *
- * @param lock Spinlock to acquire.
+/** Disable IRQs and acquire the lock; return the previous IRQ state.
+ * Never sleep or schedule while holding this lock. Non-recursive.
  */
-void spin_lock(struct spinlock *lock);
+bool spin_lock_irqsave(struct spinlock *lock);
 
-/**
- * @brief Release a spinlock.
- * @param lock Spinlock to release.
- */
-void spin_unlock(struct spinlock *lock);
+/** Release the lock and restore the IRQ state returned by acquisition. */
+void spin_unlock_irqrestore(struct spinlock *lock, bool enabled);
 
 /**
  * @brief Initialise a mutex to the unlocked, unowned state.

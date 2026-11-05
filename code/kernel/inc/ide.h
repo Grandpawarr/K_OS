@@ -38,6 +38,8 @@
 // IDE status
 #define STAT_BSY (0x01 << 7)
 #define STAT_DRQ (0x01 << 3)
+#define STAT_ERR (0x01 << 0)
+#define STAT_DF  (0x01 << 5)
 
 // IDE ID
 #define ID_SEC_NUM (60 * 2) // each element 2-byte
@@ -77,6 +79,7 @@ struct ide_hd {
     char name[8];      /**< Disk name, e.g. "sda".                  */
     struct ide_ch *ch; /**< Owning channel.                         */
     uint8_t dev_nr;    /**< 0 = master, 1 = slave.                  */
+    uint32_t sectors; /**< LBA28-addressable sector count from IDENTIFY. */
     bool valid;        /**< True if the drive responded to IDENTIFY.*/
 };
 

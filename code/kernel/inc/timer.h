@@ -59,7 +59,7 @@
  * Defined in timer.c; incremented by @c timer_handler on every IRQ 0 (every @ref SYS_TICK_US µs).
  * Reset to 0 by @ref timer_init.
  */
-extern uint32_t jiffies;
+extern volatile uint32_t jiffies;
 
 //=========================
 // function
@@ -104,7 +104,7 @@ uint32_t jiffies_to_usecs(uint32_t js);
 void msleep(uint32_t ms);
 
 /**
- * @brief Sleep for at least @p us microseconds.
+ * @brief Wait for the rounded-up number of timer ticks.
  *
  * Yield-based busy-wait; resolution is bounded by @ref SYS_TICK_US, so
  * requests finer than one tick round up to a single tick.

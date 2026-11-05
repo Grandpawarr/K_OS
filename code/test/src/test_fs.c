@@ -1,46 +1,27 @@
 #include "test.h"
 
-void test_fs() {
-    struct ide_ptn *ptn;
-    struct list_elem *cur_elem;
+/* The default test only inspects mounted metadata. */
+void test_fs(void) {
+    assert(root_dir.inode->i_size >= 2 * sizeof(struct dirent));
+    assert(!strcmp(root_blk[0].filename, "."));
+    assert(!strcmp(root_blk[1].filename, ".."));
+    for (struct list_elem *e = ptn_list.head.next; e != &ptn_list.tail; e = e->next) {
+        struct ide_ptn *ptn = elem2entry(struct ide_ptn, ptn_tag, e);
+        if (ptn->inode_btmp.bits == NULL)
+            continue;
+        assert(bitmap_check(&ptn->inode_btmp, 0));
+        assert(bitmap_check(&ptn->blk_btmp, 0));
+    }
+    printk("test_fs: OK (read only)\n");
+}
 
-    printk("%s +++\n", __func__);
-
-    // print root_dir
-    printk("root_dir:");
-    struct dirent *dir = (struct dirent *)root_dir.inode->i_block[0];
-    int dir_idx = 0;
-    while (dir_idx < ROOT_DIR_MAX) {
-        if (FT_UNKNOWN != (dir + dir_idx)->f_type) {
-            printk("%s ", (dir + dir_idx)->filename);
-        }
-        dir_idx++;
-    } // while
-    printk("\n");
-
-    // test fs_unmount(), fs_format(), fs_unmount()
-    cur_elem = ptn_list.head.next;
-    while (cur_elem != &ptn_list.tail) {
-        ptn = elem2entry(struct ide_ptn, ptn_tag, cur_elem);
-
+/* DESTRUCTIVE: enable only with disposable data-disk images. */
+void test_fs_format(void) {
+    for (struct list_elem *e = ptn_list.head.next; e != &ptn_list.tail; e = e->next) {
+        struct ide_ptn *ptn = elem2entry(struct ide_ptn, ptn_tag, e);
         fs_unmount(ptn);
         fs_format(ptn);
         fs_mount(ptn);
-
-        // next partition
-        cur_elem = cur_elem->next;
     }
-
-    // print root_dir
-    printk("root_dir:");
-    dir_idx = 0;
-    while (dir_idx < ROOT_DIR_MAX) {
-        if (FT_UNKNOWN != (dir + dir_idx)->f_type) {
-            printk("%s ", (dir + dir_idx)->filename);
-        }
-        dir_idx++;
-    } // while
-    printk("\n");
-
-    printk("%s ---\n", __func__);
+    test_fs();
 }

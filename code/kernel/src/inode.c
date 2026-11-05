@@ -1,3 +1,5 @@
+/* shortcut: inode APIs are unfinished and excluded from the build;
+ * complete allocation rollback and API tests before enabling this module. */
 #include "inode.h"
 #include "assert.h"
 #include "bitmap.h"
@@ -39,6 +41,7 @@ static int32_t blk_acquire(struct ide_ptn *ptn) {
 
     /* Clear block on hard disk */
     char *buf = (char *)sys_malloc(BLOCK_SIZE);
+    assert(buf != NULL);
     memset(buf, 0, BLOCK_SIZE);
     uint32_t blk_sec = (blk_btmp_idx * BLOCK_SIZE) / SECTOR_SIZE;
     uint32_t blk_lba = ptn->blk_lba + blk_sec;
@@ -82,7 +85,9 @@ static int32_t blk_read(struct inode_sys *inode, uint32_t blk_idx, uint8_t *dst,
     }
 
     /* Get max block index */
-    uint32_t blk_idx_max = inode->i_size / BLOCK_SIZE;
+    if (inode->i_size == 0)
+        return -1;
+    uint32_t blk_idx_max = (inode->i_size - 1) / BLOCK_SIZE;
 
     /* Check blk_idx */
     if ((blk_idx > blk_idx_max) || (blk_idx >= SINGLE_IDX_MAX)) {
@@ -91,21 +96,21 @@ static int32_t blk_read(struct inode_sys *inode, uint32_t blk_idx, uint8_t *dst,
     }
 
     // check cnt
-    if (((blk_idx + cnt - 1) > blk_idx_max) ||
-        ((blk_idx + cnt - 1) >= SINGLE_IDX_MAX)) {
+    if (cnt > blk_idx_max - blk_idx + 1 || cnt > SINGLE_IDX_MAX - blk_idx) {
         printk("%s:cnt(%d) is invalid.\n", __func__, cnt);
         return -1;
     }
 
     // get the single indirect blocks
-    if ((blk_idx_max >= DIRECT_IDX_MAX) &&
-        (0 != inode->i_block[DIRECT_IDX_MAX])) {
+    if (blk_idx + cnt > DIRECT_IDX_MAX) {
         blk_lba = inode->i_block[DIRECT_IDX_MAX];
         if (0 == blk_lba) {
             printk("%s:There is NO single indirect blocks.\n", __func__);
             return -1;
         }
-        uint32_t *buf = (uint32_t *)sys_malloc(BLOCK_SIZE);
+        buf = (uint32_t *)sys_malloc(BLOCK_SIZE);
+        if (buf == NULL)
+            return -1;
         ide_read(ptn->hd, blk_lba, buf, (BLOCK_SIZE / SECTOR_SIZE));
     }
 
@@ -160,15 +165,17 @@ static int32_t blk_write(struct inode_sys *inode, uint32_t blk_idx,
 
     /* Check max block index */
     uint32_t blk_idx_max = blk_idx + cnt;
-    if (blk_idx_max >= SINGLE_IDX_MAX) {
+    if (blk_idx >= SINGLE_IDX_MAX || cnt > SINGLE_IDX_MAX - blk_idx) {
         printk("%s:blk_idx(%d) + cnt(%d) is out of bound.\n", __func__, blk_idx,
                cnt);
         return -1;
     }
 
     /* Get the single indirect blocks */
-    if (blk_idx_max >= DIRECT_IDX_MAX) {
+    if (blk_idx_max > DIRECT_IDX_MAX) {
         buf = (uint32_t *)sys_malloc(BLOCK_SIZE);
+        if (buf == NULL)
+            return -1;
         memset(buf, 0, BLOCK_SIZE);
         if (0 != inode->i_block[DIRECT_IDX_MAX]) {
             // already acquired
@@ -177,6 +184,8 @@ static int32_t blk_write(struct inode_sys *inode, uint32_t blk_idx,
         } else {
             // need acquire new block
             blk_lba = blk_acquire(ptn);
+            if (blk_lba == (uint32_t)-1)
+                goto failed;
             inode->i_block[DIRECT_IDX_MAX] = blk_lba;
         }
     }
@@ -190,13 +199,17 @@ static int32_t blk_write(struct inode_sys *inode, uint32_t blk_idx,
             blk_lba = inode->i_block[idx];
             if (0 == blk_lba) {
                 blk_lba = blk_acquire(ptn);
+                if (blk_lba == (uint32_t)-1)
+                    goto failed;
                 inode->i_block[idx] = blk_lba;
             }
         } else if ((DIRECT_IDX_MAX <= idx) && (idx < SINGLE_IDX_MAX)) {
             // single blocks
             blk_lba = *(buf + (idx - DIRECT_IDX_MAX));
-            if (0 == blk_idx) {
+            if (0 == blk_lba) {
                 blk_lba = blk_acquire(ptn);
+                if (blk_lba == (uint32_t)-1)
+                    goto failed;
                 *(buf + (idx - DIRECT_IDX_MAX)) = blk_lba;
             }
         } else {
@@ -211,9 +224,9 @@ static int32_t blk_write(struct inode_sys *inode, uint32_t blk_idx,
     }
 
     /* Update single indirect index */
-    if (blk_idx_max >= DIRECT_IDX_MAX) {
+    if (blk_idx_max > DIRECT_IDX_MAX) {
         blk_lba = inode->i_block[DIRECT_IDX_MAX];
-        ide_write(ptn->hd, blk_lba, buf, 1);
+        ide_write(ptn->hd, blk_lba, buf, BLOCK_SIZE / SECTOR_SIZE);
     }
 
     /* Release memory */
@@ -222,6 +235,10 @@ static int32_t blk_write(struct inode_sys *inode, uint32_t blk_idx,
     }
 
     return 0;
+failed:
+    if (buf != NULL)
+        sys_free(buf);
+    return -1;
 }
 
 static void inode_table_update(struct inode_sys *inode) {
@@ -243,6 +260,7 @@ static void inode_table_update(struct inode_sys *inode) {
 
     ide_read(ptn->hd, inode_lba, buf, 1);
     memcpy(buf + inode_offset, inode, sizeof(struct inode_hd));
+    ((struct inode_hd *)(buf + inode_offset))->i_no = inode_no_hd;
     ide_write(ptn->hd, inode_lba, buf, 1);
     sys_free(buf);
 }

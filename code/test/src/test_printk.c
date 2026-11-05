@@ -19,67 +19,29 @@ void test_printk() {
     put_str(buf);
 }
 
-void thread_xxx(void *arg) {
-    uint32_t count = 0;
+static void allocation_worker(void *arg) {
+    (void)arg;
 
     while (1) {
-        // printk("Thread %s:%d ", arg, count++);
-
         /* Test mutex */
         if (isPageMutex) {
             // test page_malloc mutex
             void *vaddr = page_malloc(PF_KERNEL, NULL, 10);
+            assert(vaddr != NULL);
             page_free(PF_KERNEL, vaddr, 10);
         } else {
             // test sys_malloc mutex
             void *vaddr = sys_malloc(31);
-            sys_free(vaddr);
-        }
-    }
-}
-
-void thread_yyy(void *arg) {
-    uint32_t count = 0;
-
-    while (1) {
-        // printk("Thread %s:%d ", arg, count++);
-
-        /* Test mutex */
-        if (isPageMutex) {
-            // test page_malloc mutex
-            void *vaddr = page_malloc(PF_KERNEL, NULL, 10);
-            page_free(PF_KERNEL, vaddr, 10);
-        } else {
-            // test sys_malloc mutex
-            void *vaddr = sys_malloc(31);
-            sys_free(vaddr);
-        }
-    }
-}
-
-void thread_zzz(void *arg) {
-    uint32_t count = 0;
-
-    while (1) {
-        // printk("Thread %s:%d ", arg, count++);
-
-        /* Test mutex */
-        if (isPageMutex) {
-            // test page_malloc mutex
-            void *vaddr = page_malloc(PF_KERNEL, NULL, 10);
-            page_free(PF_KERNEL, vaddr, 10);
-        } else {
-            // test sys_malloc mutex
-            void *vaddr = sys_malloc(31);
+            assert(vaddr != NULL);
             sys_free(vaddr);
         }
     }
 }
 
 void test_concurrency() {
-    struct task_struct *taskX = kthread_create(thread_xxx, "XXX", "kthreadX");
-    struct task_struct *taskY = kthread_create(thread_yyy, "YYY", "kthreadY");
-    struct task_struct *taskZ = kthread_create(thread_zzz, "ZZZ", "kthreadZ");
+    struct task_struct *taskX = kthread_create(allocation_worker, "XXX", "kthreadX");
+    struct task_struct *taskY = kthread_create(allocation_worker, "YYY", "kthreadY");
+    struct task_struct *taskZ = kthread_create(allocation_worker, "ZZZ", "kthreadZ");
 
     kthread_run(taskX);
     kthread_run(taskY);

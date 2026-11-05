@@ -1,0 +1,31 @@
+name: Build and boot tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, macos-14]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ubuntu dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y make python3 nasm gcc-i686-linux-gnu binutils-i686-linux-gnu qemu-system-x86
+      - name: macOS dependencies
+        if: runner.os == 'macOS'
+        run: brew install nasm x86_64-elf-gcc qemu
+      - name: Unit tests and QEMU boot
+        run: ./run.sh --test
+  fedora:
+    runs-on: ubuntu-24.04
+    container: fedora:44
+    steps:
+      - name: Fedora dependencies
+        run: dnf install -y git make python3 nasm gcc-x86_64-linux-gnu binutils-x86_64-linux-gnu qemu-system-x86
+      - uses: actions/checkout@v4
+      - name: Unit tests and QEMU boot
+        run: ./run.sh --test

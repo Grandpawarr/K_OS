@@ -115,6 +115,7 @@ next_ards:
 ;-------------------------
 ; enable protected mode
 ;-------------------------
+    cli                     ; BIOS IRQ handlers are invalid in protected mode.
 ; enable A20
     in al, 0x92
     or al, 0000_0010b
@@ -161,7 +162,7 @@ p_mode_start:
 
 ; 3. Enable memory paginh
     mov eax, cr0
-    or eax, 0x8000_0000 ; [31:31] for enabling memory paging(register CR0 PG set to zero)
+    or eax, 0x8000_0000 ; [31:31] for enabling memory paging(register CR0 PG set to one)
     mov cr0, eax 
 
 ;-------------------------
@@ -220,7 +221,7 @@ setup_page:
     mov eax, 0x0
     mov ebx, PAGE_DIR_ADDR              ; 0x0010_0000
     mov esi, 0                          ; index of entry
-    mov ecx, 1024                       ; loop count(total 1024 * 4B = 4KB)
+    mov ecx, 256 * 1024                 ; PD + 255 PTs, 1 MB total
 clear_page_dir_loop:
     mov [ebx + esi * 4], eax
     inc esi
@@ -249,7 +250,7 @@ create_pde_loop:
     mov eax, PAGE_DIR_ADDR              ; 0x0010_0000
     or eax, PG_US_S | PG_RW_W | PG_P    ; only supervisor | read and write | in memory
     mov esi, 1023                       ; index of entry
-    mov [ebx + esi * 4], eax            ; point to itself(0x0000_1000)
+    mov [ebx + esi * 4], eax            ; point to itself(0x0010_0000)
 
 ; Create page table entry (PTE) for page table 0
     mov eax, 0x0                        ; for physical address
@@ -378,30 +379,32 @@ read_hd_32:
     mov al, 0x20    ; ATA(read sectors with retry)
     out dx, al
 
-; step 4 : polling status
-    polling:
-        nop             ; hardware delay
-        in al, dx
-        and al, 0x88    ; status register: [3]DRQ/[7]:BSY
-        cmp al, 0x08    ; Data is ready and not busy
-                        ; result store in EFLAGS(zf bit)
-        jnz polling     ; keep polling
-
-; step 5 : read data from hard disk
-    mov al, cl
-    mov dx, 256     ; sector count * 512 / 2 
-                    ; (2 byte for each read)
-    mul dx          ; ax = ax * dx (only support ax)
-    mov cx, ax      ; cx = total loop time
+; ATA READ SECTORS presents one sector per DRQ handshake.
+    movzx ecx, cl
+.next_sector:
+    push cx
+    mov dx, 0x1f7
+.wait_ready:
+    in al, dx
+    test al, 0x21                  ; ERR or device fault
+    jnz .disk_error
+    and al, 0x88
+    cmp al, 0x08
+    jne .wait_ready
+    mov cx, 256
     mov dx, 0x1f0
-    read:
-        in ax, dx
-        mov [ebx], ax
-        add ebx, 2
-        loop read
-
-        
+.read_word:
+    in ax, dx
+    mov [ebx], ax
+    add ebx, 2
+    loop .read_word
+    pop cx
+    loop .next_sector
     ret
+.disk_error:
+    cli
+    hlt
+    jmp .disk_error
 
 ;-------------------------
 ; kernel decode ELF
@@ -422,7 +425,7 @@ kernel_decode_elf:
     mov dx, [eax]                   ; size of program header
 each_program_header_loop:
     mov eax, ebx + P_TYPE            ; type of program header
-    cmp byte [eax], PT_LOAD         ; only load PT_LOAD
+    cmp dword [eax], PT_LOAD         ; only load PT_LOAD
     jne next_program_header 
 
     ; memory copy
@@ -433,6 +436,16 @@ each_program_header_loop:
     push dword [ebx + P_VADDR]    ; destination
     call mem_cpy
     add esp, 12                     ; clear argument in stack
+
+    ; ELF .bss occupies memory but has no bytes in the file.
+    push ecx
+    mov edi, [ebx + P_VADDR]
+    add edi, [ebx + P_FILESZ]
+    mov ecx, [ebx + P_MEMSZ]
+    sub ecx, [ebx + P_FILESZ]
+    xor eax, eax
+    rep stosb
+    pop ecx
 
 next_program_header:
     add ebx, edx

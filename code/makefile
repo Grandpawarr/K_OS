@@ -1,95 +1,82 @@
-#####################################
-#		Environment					#
-#####################################
+.DEFAULT_GOAL := all
+.DELETE_ON_ERROR:
+# Environment
 BUILD_DIR = ./build
 OUT_DIR = ./out
 
-#####################################
-#		Build Tools					#
-#####################################
+# Build Tools
 AS = nasm
-CC = gcc
-LD = ld
+ifeq ($(shell uname -s),Darwin)
+CC = x86_64-elf-gcc
+LD = x86_64-elf-ld
+else ifneq ($(wildcard /etc/fedora-release),)
+CC = x86_64-linux-gnu-gcc
+LD = x86_64-linux-gnu-ld
+else
+CC = i686-linux-gnu-gcc
+LD = i686-linux-gnu-ld
+endif
 
-#####################################
-#		Build Flags					#
-#####################################
+# Build Flags
 KERNEL_ENTRY = 0xc0001000
 ASFLAGS = -f elf
-CFLAGS = -c -m32 -std=gnu11 -fno-stack-protector -fno-builtin -nostdinc  
-LDFLAGS = -m elf_i386 -Ttext $(KERNEL_ENTRY) -e main -z noexecstack
+CFLAGS = -c -m32 -std=gnu11 -ffreestanding -fno-pie -fno-stack-protector -nostdinc -MMD -MP -Wall -Wextra -Wshadow
+LDFLAGS = -m elf_i386 -Ttext $(KERNEL_ENTRY) -e main -z noexecstack -z separate-code
 
-#####################################
-#		Include Files				#
-#####################################
+# Include Files
 LIB_INC = ./lib/inc
 KERNEL_INC = ./kernel/inc
 USR_INC = ./usr/inc
 TEST_INC = ./test/inc
 
-#####################################
-#		Source Files				#
-#####################################
+# Source Files
 LIB_SRC = ./lib/src
 KERNEL_SRC = ./kernel/src
 USR_SRC = ./usr/src
 TEST_SRC = ./test/src
 
-#####################################
-#		Output Files				#
-#####################################
+# Output Files
 lib_obj :=
 kernel_obj :=
-usr_obj :=
 
-#####################################
-#		MBR: mbr.bin				#
-#####################################
-$(OUT_DIR)/mbr.bin: boot/mbr.s
+# MBR: mbr.bin
+$(OUT_DIR)/mbr.bin: boot/mbr.s boot/boot.inc makefile | dir
 	$(AS) -i boot/ $< -o $@
+	@test $$(wc -c < $@) -eq 512 || { echo "MBR must be 512 bytes"; exit 1; }
 
-#####################################
-#		Bootloader: loader.bin		#
-#####################################
-$(OUT_DIR)/loader.bin: boot/loader.s
+# Bootloader: loader.bin
+$(OUT_DIR)/loader.bin: boot/loader.s boot/boot.inc makefile | dir
 	$(AS) -I boot/ $< -o $@
+	@test $$(wc -c < $@) -le 2048 || { echo "loader exceeds 4 sectors"; exit 1; }
 
- #####################################
-#		Object Files: C				#
-#####################################
-$(BUILD_DIR)/%.o: $(LIB_SRC)/%.c
+# Object Files: C
+$(BUILD_DIR)/%.o: $(LIB_SRC)/%.c makefile | dir
 	$(CC) $(CFLAGS) -I $(LIB_INC) $< -o $@
 
-$(BUILD_DIR)/%.o: $(KERNEL_SRC)/%.c
+$(BUILD_DIR)/%.o: $(KERNEL_SRC)/%.c makefile | dir
 	$(CC) $(CFLAGS) -I $(LIB_INC) -I $(KERNEL_INC) -I $(TEST_INC) $< -o $@
 
-$(BUILD_DIR)/%.o: $(USR_SRC)/%.c
+$(BUILD_DIR)/%.o: $(USR_SRC)/%.c makefile | dir
 	$(CC) $(CFLAGS) -I $(LIB_INC) -I $(USR_INC) $< -o $@
 
-$(BUILD_DIR)/%.o: $(TEST_SRC)/%.c
+$(BUILD_DIR)/%.o: $(TEST_SRC)/%.c makefile | dir
 	$(CC) $(CFLAGS) -I $(LIB_INC) -I $(KERNEL_INC) -I $(TEST_INC) $< -o $@
 
-#####################################
-#      	Object Files: Assembly		#
-#####################################
-$(BUILD_DIR)/%.o: $(LIB_SRC)/%.s
+# Object Files: Assembly
+$(BUILD_DIR)/%.o: $(LIB_SRC)/%.s makefile | dir
 	$(AS) $(ASFLAGS) $< -o $@
 
-$(BUILD_DIR)/%.o: $(KERNEL_SRC)/%.s
+$(BUILD_DIR)/%.o: $(KERNEL_SRC)/%.s makefile | dir
 	$(AS) $(ASFLAGS) $< -o $@
 
-$(BUILD_DIR)/%.o: $(USR_SRC)/%.s
+$(BUILD_DIR)/%.o: $(USR_SRC)/%.s makefile | dir
 	$(AS) $(ASFLAGS) $< -o $@
 
-#####################################
-#		Lib Object Files			#
-#####################################
-lib_obj		+= $(BUILD_DIR)/string.o 
-lib_obj		+= $(BUILD_DIR)/stdio.o 
+# Lib Object Files
+lib_obj		+= $(BUILD_DIR)/string.o
+lib_obj		+= $(BUILD_DIR)/stdio.o
 
-#####################################
-#		Test Object Files			#
-#####################################
+# Test Object Files
 test_objs := $(BUILD_DIR)/test_all.o
 test_objs += $(BUILD_DIR)/test_print.o
 test_objs += $(BUILD_DIR)/test_string.o
@@ -102,13 +89,12 @@ test_objs += $(BUILD_DIR)/test_thread.o
 test_objs += $(BUILD_DIR)/test_printk.o
 test_objs += $(BUILD_DIR)/test_ide.o
 test_objs += $(BUILD_DIR)/test_fs.o
+test_objs += $(BUILD_DIR)/test_regression.o
 
 $(BUILD_DIR)/test.o: $(test_objs)
 	$(LD) -m elf_i386 -r $^ -o $@
 
-#####################################
-#		Kernel Object Files			#
-#####################################
+# Kernel Object Files
 kernel_obj += $(BUILD_DIR)/main.o
 kernel_obj += $(BUILD_DIR)/test.o
 kernel_obj += $(BUILD_DIR)/print.o
@@ -130,35 +116,16 @@ kernel_obj	+= $(BUILD_DIR)/ide.o
 kernel_obj	+= $(BUILD_DIR)/fs.o
 kernel_obj += $(lib_obj)
 
-#####################################
-#		User Object Files			#
-#####################################
-usr_obj		+= $(BUILD_DIR)/syscall_usr.o
-usr_obj += $(lib_obj)
-
-#####################################
-#		Kernel: kernel.bin			#
-#####################################
+# Kernel: kernel.bin
 $(OUT_DIR)/kernel.bin: $(kernel_obj)
 	$(LD) $(LDFLAGS) $^ -o $@
+	@test $$(wc -c < $@) -le 102400 || { echo "kernel exceeds 200 sectors"; exit 1; }
 
-#####################################
-#		User Program				#
-###s##################################
-
-
-#####################################
-#		Command						#
-#####################################
+# Command
 .PHONY: dir clean all
 
 dir:
-	@echo ">>>Start $@..."
-	@echo "mkdir $(BUILD_DIR)"
-	@if [ ! -d $(BUILD_DIR) ];then mkdir $(BUILD_DIR);fi
-	@echo "mkdir $(OUT_DIR)"
-	@if [ ! -d $(OUT_DIR) ];then mkdir $(OUT_DIR);fi
-	@echo ">>>make $@ done."
+	mkdir -p $(BUILD_DIR) $(OUT_DIR)
 
 clean:
 	@echo ">>>Start $@..."
@@ -168,3 +135,5 @@ clean:
 
 all: dir $(OUT_DIR)/mbr.bin $(OUT_DIR)/loader.bin $(OUT_DIR)/kernel.bin
 	@echo ">>>make $@ done."
+
+-include $(wildcard $(BUILD_DIR)/*.d)

@@ -161,15 +161,6 @@ void thread_fff(void *arg)
     }
 }
 
-void thread_idle(void *arg)
-{
-    while (1)
-    {
-        msleep(1000);
-        kthread_unblock(g_idle_task);
-    }
-}
-
 void test_thread()
 {
     struct task_struct *taskA = kthread_create(thread_aaa, "A", "kthreadA");
@@ -178,10 +169,6 @@ void test_thread()
     struct task_struct *taskD = kthread_create(thread_ddd, "D", "kthreadD");
     struct task_struct *taskE = kthread_create(thread_eee, "E", "kthreadE");
     struct task_struct *taskF = kthread_create(thread_fff, "F", "kthreadF");
-
-    // test block/unblock
-    struct task_struct *task_idle =
-        kthread_create(thread_idle, "IDLE", "kthreadI");
 
     cls_screen();
 
@@ -201,5 +188,4 @@ void test_thread()
     kthread_run(taskD);
     kthread_run(taskE);
     kthread_run(taskF);
-    // kthread_run(task_idle);
 }

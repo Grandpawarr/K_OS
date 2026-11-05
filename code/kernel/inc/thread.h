@@ -194,8 +194,9 @@ void kthread_run(struct task_struct *task);
 /**
  * @brief Terminate the calling thread and yield the CPU permanently.
  *
- * Marks the caller @c TASK_DIED, unlinks it from both scheduler lists, frees
- * its page (unless it is the main thread), then reschedules. Does not return.
+ * Marks the caller @c TASK_DIED and removes it from the all-tasks list.
+ * The idle thread frees its page after the switch; main uses a reserved page.
+ * Does not return. Returning from a thread payload also calls this function.
  */
 void kthread_exit(void);
 

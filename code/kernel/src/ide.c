@@ -139,7 +139,7 @@ static void ide_set_lba(struct ide_hd *hd, uint32_t start, uint32_t cnt) {
     port = port_base + IDE_DRIVE_SET;
     reg = inb(port);
     outb(port,
-         reg | ((start >> 24) &
+         (reg & 0xF0) | ((start >> 24) &
                 0xF)); // Bits 0 to 3 are used for the highest four bits of LBA.
 
     /* Set number of sectors, max is 256 */
@@ -206,7 +206,7 @@ static uint8_t ide_get_status(struct ide_hd *hd) {
 static void ide_handler(uint8_t irq) {
     for (uint32_t idx = 0; idx < IDE_CH_NR; idx++) {
         if (g_ide_ch[idx].irq == irq) {
-            // pr_debug("sema_up, irq=0x%x\n", irq);
+            inb(g_ide_ch[idx].port_base + IDE_STA_CMD); /* Acknowledge ATA IRQ. */
             sema_up(&g_ide_ch[idx].sema);
             break;
         }
@@ -233,21 +233,18 @@ static bool ide_get_identify(struct ide_hd *hd) {
     /* Set command */
     ide_set_cmd(hd, CMD_IDENTIFY);
 
-    // check status
+    uint32_t start = jiffies;
     do {
-        msleep(10);
         stat = ide_get_status(hd);
+        if (stat == 0 || stat == 0xff || (stat & (STAT_ERR | STAT_DF)))
+            return false;
+        if (jiffies - start >= msecs_to_jiffies(1000))
+            return false;
+        if (stat & STAT_BSY)
+            kthread_yield();
     } while (stat & STAT_BSY);
-
-    // print debug log
-    pr_debug("%s", hd->name);
-    pr_debug("    stat: 0x%x", stat);
-    pr_debug("    channel: %s\n", hd->ch->name);
-
-    // check result
-    if (0 == stat) {
+    if (!(stat & STAT_DRQ))
         return false;
-    }
 
     /* clear semaphore */
     sema_down(&hd->ch->sema);
@@ -257,7 +254,8 @@ static bool ide_get_identify(struct ide_hd *hd) {
 
     // printf info
     uint32_t sec_num = *(uint32_t *)&id_info[ID_SEC_NUM];
-    pr_debug("    Sectors: %d", sec_num);
+    hd->sectors = sec_num < (1u << 28) ? sec_num : (1u << 28);
+    pr_debug("    Sectors: %d", hd->sectors);
     pr_debug("    Capacity: %d MB\n", sec_num * SECTOR_SIZE / 1024 / 1024);
 
     return true;
@@ -277,11 +275,20 @@ static bool ide_get_identify(struct ide_hd *hd) {
 static void ide_get_partition(struct ide_hd *hd, uint32_t base,
                               uint32_t offset) {
     struct boot_sector *bs = sys_malloc(sizeof(struct boot_sector));
+    assert(bs != NULL);
     struct ptn_table *ptable = bs->ptable;
     static int ptn_nr = 0;
 
     /* 1. Get MBR/EBR */
+    if (base >= hd->sectors || offset >= hd->sectors - base) {
+        sys_free(bs);
+        return;
+    }
     ide_read(hd, base + offset, bs, 1);
+    if (bs->signature != 0xAA55) {
+        sys_free(bs);
+        return;
+    }
 
     for (uint32_t idx = 0; idx < 4; idx++) {
         // A. unused
@@ -311,7 +318,14 @@ static void ide_get_partition(struct ide_hd *hd, uint32_t base,
             pr_debug("    type:0x%x", ptable->type);
 
             // set partition table info
+            if (ptable->start_lba >= hd->sectors - base - offset ||
+                ptable->sec_cnt == 0 ||
+                ptable->sec_cnt > hd->sectors - base - offset - ptable->start_lba) {
+                ptable++;
+                continue;
+            }
             struct ide_ptn *ptn = sys_malloc(sizeof(struct ide_ptn));
+            assert(ptn != NULL);
             if (0 == base) { // primary partition
                 sprintf(ptn->name, "%s_%d", hd->name, idx + 1);
             } else { // extended partition
@@ -396,8 +410,8 @@ static void ide_ch_init(void) {
  *
  * Holds the channel mutex for the whole transfer and splits it into chunks of
  * at most 256 sectors (the LBA28 sector-count limit). Each chunk programs the
- * LBA, issues @c CMD_READ_SEC, blocks on the channel semaphore (raised by the
- * IRQ handler), waits for BSY/DRQ to clear, then drains the data register.
+ * LBA and issues @c CMD_READ_SEC. Each sector waits for its IRQ and DRQ
+ * before draining 512 bytes from the data register.
  *
  * @param hd   Source disk.
  * @param lba  28-bit starting LBA.
@@ -405,6 +419,7 @@ static void ide_ch_init(void) {
  * @param cnt  Number of sectors to read.
  */
 void ide_read(struct ide_hd *hd, uint32_t lba, void *dst, uint32_t cnt) {
+    assert(hd->valid && lba < hd->sectors && cnt <= hd->sectors - lba);
     uint8_t stat;
     void *p_dst = dst;
 
@@ -414,8 +429,7 @@ void ide_read(struct ide_hd *hd, uint32_t lba, void *dst, uint32_t cnt) {
     /* Set drive */
     ide_set_drive(hd);
 
-    for (uint32_t cnt_done = 0, cnt_each; cnt_done < cnt; cnt_done += cnt_each,
-                  p_dst = (void *)((uint32_t)p_dst + cnt_each * SECTOR_SIZE)) {
+    for (uint32_t cnt_done = 0, cnt_each; cnt_done < cnt; cnt_done += cnt_each) {
         // max cnt for each run is 256
         if ((cnt - cnt_done) >= 256) {
             cnt_each = 256;
@@ -424,22 +438,20 @@ void ide_read(struct ide_hd *hd, uint32_t lba, void *dst, uint32_t cnt) {
         }
 
         // set sector
-        ide_set_lba(hd, lba, cnt_each);
+        ide_set_lba(hd, lba + cnt_done, cnt_each);
 
         // set command
         ide_set_cmd(hd, CMD_READ_SEC);
 
-        // block wait for irq
-        sema_down(&hd->ch->sema);
-
-        // wait for complete data transfer
-        do {
-            msleep(10);
-            stat = ide_get_status(hd);
-        } while ((stat & STAT_BSY) || !(stat & STAT_DRQ));
-
-        // read data
-        ide_get_data(hd, p_dst, cnt_each);
+        for (uint32_t i = 0; i < cnt_each; i++) {
+            sema_down(&hd->ch->sema);
+            do {
+                stat = ide_get_status(hd);
+                assert(!(stat & (STAT_ERR | STAT_DF)));
+            } while ((stat & STAT_BSY) || !(stat & STAT_DRQ));
+            ide_get_data(hd, p_dst, 1);
+            p_dst += SECTOR_SIZE;
+        }
     }
 
     /* Release channel lock */
@@ -452,7 +464,7 @@ void ide_read(struct ide_hd *hd, uint32_t lba, void *dst, uint32_t cnt) {
  * @brief Write @p cnt sectors to @p hd starting at @p lba (blocking PIO).
  *
  * Mirror of @ref ide_read: same 256-sector chunking under the channel mutex,
- * but each chunk waits for DRQ, pushes the data into the data register, then
+ * but each sector waits for DRQ, pushes the data into the data register, then
  * blocks on the semaphore until the drive signals completion via IRQ.
  *
  * @param hd   Target disk.
@@ -461,6 +473,7 @@ void ide_read(struct ide_hd *hd, uint32_t lba, void *dst, uint32_t cnt) {
  * @param cnt  Number of sectors to write.
  */
 void ide_write(struct ide_hd *hd, uint32_t lba, void *src, uint32_t cnt) {
+    assert(hd->valid && lba < hd->sectors && cnt <= hd->sectors - lba);
     uint8_t stat;
     void *p_src = src;
 
@@ -472,8 +485,7 @@ void ide_write(struct ide_hd *hd, uint32_t lba, void *src, uint32_t cnt) {
     /* Set drive*/
     ide_set_drive(hd);
 
-    for (uint32_t cnt_done = 0, cnt_each; cnt_done < cnt; cnt_done += cnt_each,
-                  p_src = (void *)((uint32_t)p_src + cnt_each * SECTOR_SIZE)) {
+    for (uint32_t cnt_done = 0, cnt_each; cnt_done < cnt; cnt_done += cnt_each) {
         // max cnt for each run is 256
         if ((cnt - cnt_done) >= 256) {
             cnt_each = 256;
@@ -482,22 +494,21 @@ void ide_write(struct ide_hd *hd, uint32_t lba, void *src, uint32_t cnt) {
         }
 
         // set sectors
-        ide_set_lba(hd, lba, cnt_each);
+        ide_set_lba(hd, lba + cnt_done, cnt_each);
 
         // set command
         ide_set_cmd(hd, CMD_WRITE_SEC);
 
-        // wait for ready data transfer
-        do {
-            msleep(10);
-            stat = ide_get_status(hd);
-        } while ((stat & STAT_BSY) || !(stat & STAT_DRQ));
-
-        // write the data
-        ide_set_data(hd, p_src, cnt_each);
-
-        // block wait for irq
-        sema_down(&hd->ch->sema);
+        for (uint32_t i = 0; i < cnt_each; i++) {
+            do {
+                stat = ide_get_status(hd);
+                assert(!(stat & (STAT_ERR | STAT_DF)));
+            } while ((stat & STAT_BSY) || !(stat & STAT_DRQ));
+            ide_set_data(hd, p_src, 1);
+            sema_down(&hd->ch->sema);
+            assert(!(ide_get_status(hd) & (STAT_ERR | STAT_DF)));
+            p_src += SECTOR_SIZE;
+        }
 
     } // while
 

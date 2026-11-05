@@ -74,7 +74,9 @@ void test_ide();
 //=========================
 // test_fs.c
 //=========================
-void test_fs();
+void test_fs(void);
+void test_fs_format(void);
+void test_regression(void);
 //=========================
 // test_all.c
 //=========================

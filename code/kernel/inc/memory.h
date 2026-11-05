@@ -88,7 +88,7 @@ enum pool_flags {
 /**
  * @brief Single physical memory pool managing all available physical pages.
  *
- * The system contains only one single physical pool.
+ * Kernel and user frames have separate pools.
  */
 struct p_pool {
     uint32_t paddr_start; /**< Physical address of the first managed frame. */
@@ -103,7 +103,7 @@ struct p_pool {
  * address space.
  *
  * @note No size field is needed because the managed range is implicitly encoded
- *       in the bitmap itself: bitmap.bits * 4KB = total managed virtual range.
+ *       in the bitmap itself: bitmap.len * 8 * 4KB = total managed virtual range.
  */
 struct v_pool {
     uint32_t vaddr_start; /**< First managed virtual address (K_HEAP_START
@@ -160,8 +160,8 @@ void *page_malloc(enum pool_flags pf, void *vaddr, int pg_cnt);
  *
  * @details
  * For each page in [@p vaddr, @p vaddr + @p pg_cnt * PG_SIZE):
- *   1. Resolves the physical address and frees the frame to the physical pool.
- *   2. Clears the PTE and invalidates the TLB entry via @c invlpg.
+ *   1. Resolves the physical address, clears the PTE and invalidates its TLB entry.
+ *   2. Returns the frame to the physical pool.
  * Finally returns the virtual address range to the virtual pool bitmap.
  *
  * @todo Support PF_USER (user-process pool) and reject invalid pool flags.

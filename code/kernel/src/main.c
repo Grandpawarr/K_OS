@@ -14,8 +14,5 @@ int main()
 
     kthread_exit();
 
-    // while (1)
-    //     ;
-
     return 0;
 }

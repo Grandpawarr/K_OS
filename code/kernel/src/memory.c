@@ -167,17 +167,18 @@ static void *vaddr_acquire(struct v_pool *vp, void *vaddr, int pg_cnt) {
         }
         vaddr_ret = (void *)vp->vaddr_start + (btmp_idx * PG_SIZE);
     } else {
+        if (vaddr_val < vp->vaddr_start || vaddr_val % PG_SIZE != 0)
+            return NULL;
         btmp_idx = (vaddr_val - vp->vaddr_start) / PG_SIZE;
-
-        /* check and set each virtual address bitmap */
-        int cnt = 0;
-        while (cnt < pg_cnt) {
-            if (bitmap_check(&vp->vaddr_bitmap, btmp_idx + cnt)) {
+        uint32_t pages = vp->vaddr_bitmap.len * 8;
+        if ((uint32_t)btmp_idx >= pages || (uint32_t)pg_cnt > pages - btmp_idx)
+            return NULL;
+        for (int i = 0; i < pg_cnt; i++) {
+            if (bitmap_check(&vp->vaddr_bitmap, btmp_idx + i))
                 return NULL;
-            }
-            bitmap_set(&vp->vaddr_bitmap, btmp_idx + cnt, true);
-            cnt++;
         }
+        for (int i = 0; i < pg_cnt; i++)
+            bitmap_set(&vp->vaddr_bitmap, btmp_idx + i, true);
         vaddr_ret = vaddr;
     }
     return vaddr_ret;
@@ -247,8 +248,7 @@ static void pfree(struct p_pool *pp, void *paddr) {
  * @param vaddr Virtual address to map.
  * @param paddr Physical address to map to.
  */
-static void page_table_add(void *vaddr, void *paddr) {
-    uint32_t vaddr_val = (uint32_t)vaddr;
+static bool page_table_add(void *vaddr, void *paddr) {
     uint32_t paddr_val = (uint32_t)paddr;
     uint32_t *pde = pde_ptr(vaddr); /* PDE entry address for vaddr */
     uint32_t *pte = pte_ptr(vaddr); /* PTE entry address for vaddr */
@@ -257,7 +257,11 @@ static void page_table_add(void *vaddr, void *paddr) {
     if (!(*pde & 0x00000001)) /* PDE not present */
     {
         /* Allocate a new page table from kernel pool */
+        mutex_lock(&k_p_pool.mlock);
         pt_paddr = (uint32_t)palloc(&k_p_pool);
+        mutex_unlock(&k_p_pool.mlock);
+        if (pt_paddr == 0)
+            return false;
         *pde = (pt_paddr | PG_US_U | PG_RW_W | PG_P_1);
 
         /* Zero out the new page table (4KB) */
@@ -266,6 +270,7 @@ static void page_table_add(void *vaddr, void *paddr) {
 
     /* Map virtual address to physical address in PTE */
     *pte = (paddr_val | PG_US_U | PG_RW_W | PG_P_1);
+    return true;
 }
 
 /**
@@ -279,7 +284,7 @@ static void page_table_remove(void *vaddr) {
     *pte &= ~PG_P_1;
 
     /* Update TLB */
-    asm volatile("invlpg %0" ::"m"(vaddr) : "memory");
+    asm volatile("invlpg (%0)" :: "r"(vaddr) : "memory");
 }
 
 /**
@@ -295,6 +300,9 @@ static void page_table_remove(void *vaddr) {
  * @return        Starting virtual address of the allocated region on success,
  *                or NULL if either virtual or physical allocation fails.
  */
+static void page_release(struct v_pool *vp, struct p_pool *pp, void *vaddr,
+                         int pg_cnt);
+
 static void *page_acquire(struct v_pool *vp, struct p_pool *pp, void *vaddr,
                           int pg_cnt) {
     void *vaddr_ret = NULL;
@@ -309,20 +317,30 @@ static void *page_acquire(struct v_pool *vp, struct p_pool *pp, void *vaddr,
         return NULL;
     }
 
-    /* Acquire physical address */
-    void *vaddr_idx = vaddr_ret;
-    for (int i = 0; i < pg_cnt; vaddr_idx += PG_SIZE, i++) {
+    int mapped = 0;
+    for (; mapped < pg_cnt; mapped++) {
         mutex_lock(&pp->mlock);
         paddr = palloc(pp);
         mutex_unlock(&pp->mlock);
-        if (NULL == paddr) {
-            return NULL;
-        }
-
-        /* add into the page table */
+        if (paddr == NULL)
+            break;
         mutex_lock(&mlock_pgtable);
-        page_table_add(vaddr_idx, paddr);
+        bool ok = page_table_add(vaddr_ret + mapped * PG_SIZE, paddr);
         mutex_unlock(&mlock_pgtable);
+        if (!ok) {
+            mutex_lock(&pp->mlock);
+            pfree(pp, paddr);
+            mutex_unlock(&pp->mlock);
+            break;
+        }
+    }
+    if (mapped != pg_cnt) {
+        if (mapped != 0)
+            page_release(vp, pp, vaddr_ret, mapped);
+        mutex_lock(&vp->mlock);
+        vaddr_release(vp, vaddr_ret + mapped * PG_SIZE, pg_cnt - mapped);
+        mutex_unlock(&vp->mlock);
+        return NULL;
     }
 
     return vaddr_ret;
@@ -345,16 +363,13 @@ static void page_release(struct v_pool *vp, struct p_pool *pp, void *vaddr,
 
     void *vaddr_idx = vaddr_start;
     for (int i = 0; i < pg_cnt; vaddr_idx += PG_SIZE, i++) {
-        /* free physical memory */
+        mutex_lock(&mlock_pgtable);
         paddr = (void *)addr_v2p(vaddr_idx);
+        page_table_remove(vaddr_idx);
+        mutex_unlock(&mlock_pgtable);
         mutex_lock(&pp->mlock);
         pfree(pp, paddr);
         mutex_unlock(&pp->mlock);
-
-        /* remove page table */
-        mutex_lock(&mlock_pgtable);
-        page_table_remove(vaddr_idx);
-        mutex_unlock(&mlock_pgtable);
     }
 
     /* Release virtual memory */
@@ -450,8 +465,8 @@ static void pool_init(uint32_t mem_total_size) {
     /* 3b. Virtual pool bitmap */
     btmp = &k_v_pool.vaddr_bitmap;
     btmp_addr = (void *)K_VADDR_BITMAP_BASE;
-    // 32KB virtual bitmap is sufficient to map the entire 1GB kernel space.
-    bitmap_init(btmp, btmp_addr, 0x8000);
+    // Stop before the recursive page-table mapping at 0xFFC00000.
+    bitmap_init(btmp, btmp_addr, (0xFFC00000 - K_HEAP_START) / PG_SIZE / 8);
     bitmap_reset(btmp);
 
     TRACE_STR("kernel virtual pool bitmap: ");
@@ -512,7 +527,7 @@ static void *mem_acquire(struct v_pool *vp, struct p_pool *pp,
         a->is_page_cnt = false;
 
         /* Split arena into blocks and add to free list. */
-        for (int idx = 0; idx < mblock[mblock_idx].blocks_per_arena; idx++) {
+        for (uint32_t idx = 0; idx < mblock[mblock_idx].blocks_per_arena; idx++) {
             b = arena2block(a, idx);
             list_append(&a->p_mem_block->free_list, &b->free_elem);
         }
@@ -552,7 +567,7 @@ static void mem_release(struct v_pool *vp, struct p_pool *pp, void *vaddr) {
      * if so, release the arena.
      */
     if (a->cnt == a->p_mem_block->blocks_per_arena) {
-        int idx = 0;
+        uint32_t idx = 0;
         for (idx = 0; idx < a->p_mem_block->blocks_per_arena; idx++) {
             b = arena2block(a, idx);
             list_remove(&b->free_elem);
@@ -568,6 +583,8 @@ static void mem_release(struct v_pool *vp, struct p_pool *pp, void *vaddr) {
 /** @brief Allocate whole pages from the selected pool. @see memory.h */
 void *page_malloc(enum pool_flags pf, void *vaddr, int pg_cnt) {
     void *vaddr_start = NULL;
+    if (pg_cnt <= 0)
+        return NULL;
 
     if (PF_KERNEL == pf) {
         vaddr_start = page_acquire(&k_v_pool, &k_p_pool, vaddr, pg_cnt);
@@ -652,9 +669,10 @@ void sys_free(void *vaddr) {
         page_release(vp, pp, a, a->cnt);
     } else {
         /* memory block */
-        mutex_lock(&a->p_mem_block->mlock);
+        struct mem_block_desc *desc = a->p_mem_block;
+        mutex_lock(&desc->mlock);
         mem_release(vp, pp, vaddr);
-        mutex_unlock(&a->p_mem_block->mlock);
+        mutex_unlock(&desc->mlock);
     }
 }
 

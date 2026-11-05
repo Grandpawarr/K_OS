@@ -34,11 +34,13 @@ bool bitmap_check(struct bitmap *btmp, uint32_t btmp_idx) {
 }
 
 int bitmap_acquire(struct bitmap *btmp, uint32_t cnt) {
+    if (cnt == 0 || cnt > btmp->len * 8)
+        return -1;
     uint32_t byte_idx = 0;
 
     /* 1. Search by byte: skip fully-used (0xff) bytes to find the first
      *    byte containing at least one free bit. */
-    while ((0xff == btmp->bits[byte_idx]) & (byte_idx < btmp->len)) {
+    while (byte_idx < btmp->len && btmp->bits[byte_idx] == 0xff) {
         byte_idx++;
     }
 
@@ -61,7 +63,7 @@ int bitmap_acquire(struct bitmap *btmp, uint32_t cnt) {
     }
 
     /* B. Keep searching available contiguous bitmap */
-    int free_cnt = 1;
+    uint32_t free_cnt = 1;
     uint32_t total = btmp->len * 8;
     uint32_t idx = free_idx + 1;
     free_idx = -1; // reset free_idx
@@ -82,7 +84,7 @@ int bitmap_acquire(struct bitmap *btmp, uint32_t cnt) {
 
     // set the bitmap if successful
     if (-1 != free_idx) {
-        for (int i = 0; i < cnt; i++) {
+        for (uint32_t i = 0; i < cnt; i++) {
             bitmap_set(btmp, free_idx + i, true);
         }
     }
@@ -91,12 +93,7 @@ int bitmap_acquire(struct bitmap *btmp, uint32_t cnt) {
 }
 
 void bitmap_release(struct bitmap *btmp, uint32_t btmp_idx, uint32_t cnt) {
-    // for (int n = 0; n < cnt; n++) {
-    //     assert(true == bitmap_check(btmp, btmp_idx + n));
-    //     bitmap_set(btmp, btmp_idx + n, false);
-    // }
-
-    int n = 0;
+    uint32_t n = 0;
     while (n < cnt) {
         assert(true == bitmap_check(btmp, btmp_idx + n));
         bitmap_set(btmp, btmp_idx + n, false);

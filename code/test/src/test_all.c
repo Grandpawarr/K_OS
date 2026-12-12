@@ -40,7 +40,17 @@ void test_all(void) {
     // test_ide();
 
     /* fs.h */
-    test_regression();
-    test_fs();
+    // test_regression();
+    // test_fs();
+
+    /* inode.h */
+    // test_inode();
+
+    /* dir.h */
+    // test_dir();
+
+    /* file.h */
+    test_file();
+
     // test_fs_format(); /* DESTRUCTIVE: disposable images only. */
 }

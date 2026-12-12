@@ -1,7 +1,7 @@
 #ifndef __KERNEL_INC_BITMAP_H
 #define __KERNEL_INC_BITMAP_H
-#include "stdint.h"
 #include "stdbool.h"
+#include "stdint.h"
 
 /**
  * @file bitmap.h
@@ -12,10 +12,9 @@
 /**
  * @brief A plain bit array; the backing storage is supplied by the caller.
  */
-struct bitmap
-{
-   uint32_t len;  /**< Length of @p bits in bytes (capacity = len * 8 bits). */
-   uint8_t *bits; /**< Caller-provided storage; 1 = used, 0 = free. */
+struct bitmap {
+    uint32_t len;  /**< Length of @p bits in bytes (capacity = len * 8 bits). */
+    uint8_t *bits; /**< Caller-provided storage; 1 = used, 0 = free. */
 };
 
 /**
@@ -57,8 +56,8 @@ void bitmap_set(struct bitmap *btmp, uint32_t btmp_idx, bool value);
 bool bitmap_check(struct bitmap *btmp, uint32_t btmp_idx);
 
 /**
- * @brief The bitmap_acquire() function acquires the available contiguous bitmap.
- * if successful, then set the bitmap. Otherwise return -1.
+ * @brief The bitmap_acquire() function acquires the available contiguous
+ * bitmap. if successful, then set the bitmap. Otherwise return -1.
  *
  * @param btmp  Pointer to the bitmap to search.
  * @param cnt   Number of contiguous free bits required.

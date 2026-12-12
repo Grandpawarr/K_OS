@@ -9,6 +9,7 @@
 
 #include "thread.h"
 #include "assert.h"
+#include "file.h"
 #include "interrupt.h"
 #include "list.h"
 #include "memory.h"
@@ -35,7 +36,7 @@
 //=========================
 // global variable
 //=========================
-struct list task_ready_list;     /**< @copydoc task_ready_list */
+struct list task_ready_list; /**< @copydoc task_ready_list */
 static struct list dead_tasks;
 struct list task_all_list;       /**< @copydoc task_all_list */
 struct task_struct *g_main_task; /**< PCB of the bootstrap (main) thread. */
@@ -62,7 +63,6 @@ static void kernel_thread(threadfn fn, void *fn_arg) {
 
     intr_set_status(true);
     fn(fn_arg);
-    kthread_exit();
 }
 
 /**
@@ -83,6 +83,16 @@ static void main_thread_init(void) {
     strcpy(g_main_task->name, "main");
     g_main_task->stack_magic = 0x19880802;
 
+    /* init file descriptor */
+    g_main_task->open_fd[0] = stdin_no;
+    g_main_task->open_fd[1] = stdout_no;
+    g_main_task->open_fd[2] = stderr_no;
+    uint32_t task_fd_idx = 3;
+    while (task_fd_idx < MAX_FD_PER_TASK) {
+        g_main_task->open_fd[task_fd_idx] = -1;
+        task_fd_idx++;
+    }
+
     g_main_task->status = TASK_RUNNING;
     g_main_task->time_slice = SCHED_RR_TIME_SLICE;
     list_append(&task_all_list, &g_main_task->task_all_tag);
@@ -92,16 +102,8 @@ static void main_thread_init(void) {
 static void idle_thread(void *arg) {
     (void)arg;
     while (1) {
-        intr_set_status(false);
-        if (list_empty(&dead_tasks)) {
-            kthread_block(TASK_BLOCKED);
-            asm volatile("sti; hlt" ::: "memory");
-        } else {
-            struct task_struct *dead = elem2entry(
-                struct task_struct, task_tag, list_pop(&dead_tasks));
-            intr_set_status(true);
-            page_free(PF_KERNEL, dead, 1);
-        }
+        kthread_block(TASK_BLOCKED);
+        asm volatile("sti; hlt" : : : "memory");
     }
 }
 
@@ -142,6 +144,16 @@ struct task_struct *kthread_create(threadfn fn, void *fn_arg, char *name) {
     ks_sw->fn = fn;
     ks_sw->fn_arg = fn_arg;
 
+    // init file descriptor
+    task->open_fd[0] = stdin_no;
+    task->open_fd[1] = stdout_no;
+    task->open_fd[2] = stderr_no;
+    uint32_t task_fd_idx = 3;
+    while (task_fd_idx < MAX_FD_PER_TASK) {
+        task->open_fd[task_fd_idx] = -1;
+        task_fd_idx++;
+    }
+
     return task;
 }
 
@@ -162,18 +174,28 @@ void kthread_run(struct task_struct *task) {
 }
 
 void kthread_exit(void) {
+    // backup status of interrupt
+    bool intr_stat = intr_get_status();
+    // disable interrupt
     intr_set_status(false);
+
     struct task_struct *task = kthread_current();
+
+    // for scheduler
     task->status = TASK_DIED;
+    list_remove(&task->task_tag);
     list_remove(&task->task_all_tag);
-    /* A running thread is already absent from the ready queue. */
+
+    // free page for PCB
     if (task != g_main_task) {
-        list_append(&dead_tasks, &task->task_tag);
-        kthread_unblock(g_idle_task);
+        page_free(PF_KERNEL, task, 1);
     }
+
+    // descheduled
     schedule();
-    PANIC("dead thread resumed");
-    for (;;) {}
+
+    // restore status of interrupt
+    intr_set_status(intr_stat);
 }
 
 void kthread_block(enum task_status stat) {

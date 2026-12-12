@@ -8,8 +8,8 @@
 
 #ifndef __KERNEL_INC_TIMER_H
 #define __KERNEL_INC_TIMER_H
-#include "stdint.h"
 #include "math.h"
+#include "stdint.h"
 
 //=========================
 // define
@@ -34,21 +34,23 @@
 
 /* counter control port and bit-field masks */
 #define COUNTER_CTL_PORT (0x43)      /**< PIT mode/command register. */
-#define COUNTER_CH_0 (0x00 << 6)     /**< Select channel 0. */
-#define COUNTER_CH_1 (0x01 << 6)     /**< Select channel 1. */
-#define COUNTER_CH_2 (0x02 << 6)     /**< Select channel 2. */
+#define COUNTER_CH_0     (0x00 << 6) /**< Select channel 0. */
+#define COUNTER_CH_1     (0x01 << 6) /**< Select channel 1. */
+#define COUNTER_CH_2     (0x02 << 6) /**< Select channel 2. */
 #define COUNTER_AC_LATCH (0x00 << 4) /**< Access mode: latch count. */
-#define COUNTER_AC_LSB (0x01 << 4)   /**< Access mode: LSB only. */
-#define COUNTER_AC_MSB (0x02 << 4)   /**< Access mode: MSB only. */
-#define COUNTER_AC_ALL (0x03 << 4)   /**< Access mode: LSB then MSB. */
-#define COUNTER_MODE_0 (0x00 << 1)   /**< Mode 0: interrupt on terminal count. */
-#define COUNTER_MODE_1 (0x01 << 1)   /**< Mode 1: hardware re-triggerable one-shot. */
-#define COUNTER_MODE_2 (0x02 << 1)   /**< Mode 2: rate generator. */
-#define COUNTER_MODE_3 (0x03 << 1)   /**< Mode 3: square wave generator. */
-#define COUNTER_MODE_4 (0x04 << 1)   /**< Mode 4: software triggered strobe. */
-#define COUNTER_MODE_5 (0x05 << 1)   /**< Mode 5: hardware triggered strobe. */
-#define COUNTER_BIN (0x00 << 0)      /**< Binary counting mode. */
-#define COUNTER_BCD (0x01 << 0)      /**< BCD counting mode. */
+#define COUNTER_AC_LSB   (0x01 << 4) /**< Access mode: LSB only. */
+#define COUNTER_AC_MSB   (0x02 << 4) /**< Access mode: MSB only. */
+#define COUNTER_AC_ALL   (0x03 << 4) /**< Access mode: LSB then MSB. */
+#define COUNTER_MODE_0   (0x00 << 1) /**< Mode 0: interrupt on terminal count. \
+                                      */
+#define COUNTER_MODE_1                                                         \
+    (0x01 << 1) /**< Mode 1: hardware re-triggerable one-shot. */
+#define COUNTER_MODE_2 (0x02 << 1) /**< Mode 2: rate generator. */
+#define COUNTER_MODE_3 (0x03 << 1) /**< Mode 3: square wave generator. */
+#define COUNTER_MODE_4 (0x04 << 1) /**< Mode 4: software triggered strobe. */
+#define COUNTER_MODE_5 (0x05 << 1) /**< Mode 5: hardware triggered strobe. */
+#define COUNTER_BIN    (0x00 << 0) /**< Binary counting mode. */
+#define COUNTER_BCD    (0x01 << 0) /**< BCD counting mode. */
 
 //=========================
 // external variable
@@ -56,8 +58,8 @@
 
 /**
  * Monotonically increasing tick counter.
- * Defined in timer.c; incremented by @c timer_handler on every IRQ 0 (every @ref SYS_TICK_US µs).
- * Reset to 0 by @ref timer_init.
+ * Defined in timer.c; incremented by @c timer_handler on every IRQ 0 (every
+ * @ref SYS_TICK_US µs). Reset to 0 by @ref timer_init.
  */
 extern volatile uint32_t jiffies;
 

@@ -89,6 +89,9 @@ test_objs += $(BUILD_DIR)/test_thread.o
 test_objs += $(BUILD_DIR)/test_printk.o
 test_objs += $(BUILD_DIR)/test_ide.o
 test_objs += $(BUILD_DIR)/test_fs.o
+test_objs += $(BUILD_DIR)/test_inode.o
+test_objs += $(BUILD_DIR)/test_dir.o
+test_objs += $(BUILD_DIR)/test_file.o
 test_objs += $(BUILD_DIR)/test_regression.o
 
 $(BUILD_DIR)/test.o: $(test_objs)
@@ -114,6 +117,9 @@ kernel_obj	+= $(BUILD_DIR)/printk.o
 kernel_obj	+= $(BUILD_DIR)/assert.o
 kernel_obj	+= $(BUILD_DIR)/ide.o
 kernel_obj	+= $(BUILD_DIR)/fs.o
+kernel_obj	+= $(BUILD_DIR)/inode.o
+kernel_obj	+= $(BUILD_DIR)/dir.o
+kernel_obj	+= $(BUILD_DIR)/file.o
 kernel_obj += $(lib_obj)
 
 # Kernel: kernel.bin

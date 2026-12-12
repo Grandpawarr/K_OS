@@ -1,4 +1,5 @@
 #include "init.h"
+#include "file.h"
 #include "fs.h"
 #include "ide.h"
 #include "interrupt.h"
@@ -21,4 +22,5 @@ void kernel_init() {
 
     ide_init();
     fs_init();
+    file_init();
 }

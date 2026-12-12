@@ -17,9 +17,14 @@
 //=========================
 
 //=========================
-// function
+// external function
 //=========================
-// Get the partition by inode number
+/**
+ * @brief Get the partition by inode number
+ *
+ * @param inode_no
+ * @return struct ide_ptn*
+ */
 struct ide_ptn *inode_get_ptn(uint32_t inode_no);
 
 // Read the inode table from the hard disk into memory

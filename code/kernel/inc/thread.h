@@ -17,6 +17,7 @@
 // define
 //=========================
 
+#define MAX_FD_PER_TASK (32)
 /** @brief Entry-point signature for a kernel thread payload. */
 typedef void (*threadfn)(void *);
 
@@ -24,8 +25,7 @@ typedef void (*threadfn)(void *);
  * @enum task_status
  * @brief Lifecycle state of a kernel thread, as tracked by the scheduler.
  */
-enum task_status
-{
+enum task_status {
     TASK_RUNNING, /**< Currently executing on the CPU. */
     TASK_READY,   /**< Runnable and queued on the ready list. */
     TASK_BLOCKED, /**< Blocked, awaiting an explicit unblock. */
@@ -47,18 +47,19 @@ enum task_status
  *       pointer by writing through the PCB address. @c stack_magic must
  *       remain the last member so it can act as a stack-overflow canary.
  */
-struct task_struct
-{
+struct task_struct {
     void *kstack; /**< Saved kernel stack pointer. MUST be the first member. */
 
     /* Scheduler related */
-    enum task_status status;       /**< Current lifecycle state. */
-    uint32_t time_slice;           /**< Remaining ticks before preemption. */
-    struct list_elem task_tag;     /**< Link node on the scheduler ready list. */
+    enum task_status status;   /**< Current lifecycle state. */
+    uint32_t time_slice;       /**< Remaining ticks before preemption. */
+    struct list_elem task_tag; /**< Link node on the scheduler ready list. */
     struct list_elem task_all_tag; /**< Link node on the all-tasks list. */
 
     /* Task name */
     char name[16]; /**< Human-readable thread name (NUL-terminated). */
+
+    int32_t open_fd[MAX_FD_PER_TASK]; /**< file descriptor */
 
     uint32_t stack_magic; /**< Overflow canary. MUST be the last member. */
 };
@@ -69,11 +70,13 @@ struct task_struct
  *
  * @details
  * This structure serves two critical purposes in the OS scheduler:
- * 1. **Context Snapshot**: For an existing thread, it maps exactly to the stack frame
- * created by the `switch_to` assembly routine after pushing callee-saved registers.
- * 2. **Fake Stack Frame (Thread Bootstrapping)**: For a newly created thread, the OS
- * crafts this exact memory layout at the top of the new stack. When `switch_to`
- * executes `ret`, it "returns" into `kernel_thread()`, seamlessly starting the new task.
+ * 1. **Context Snapshot**: For an existing thread, it maps exactly to the stack
+ * frame created by the `switch_to` assembly routine after pushing callee-saved
+ * registers.
+ * 2. **Fake Stack Frame (Thread Bootstrapping)**: For a newly created thread,
+ * the OS crafts this exact memory layout at the top of the new stack. When
+ * `switch_to` executes `ret`, it "returns" into `kernel_thread()`, seamlessly
+ * starting the new task.
  *
  * **Stack Memory Layout (x86 grows downwards):**
  * @verbatim
@@ -96,8 +99,7 @@ struct task_struct
  *                  +----------------+
  * @endverbatim
  */
-struct kstack_switch
-{
+struct kstack_switch {
     /**
      * @name Callee-saved registers (System V ABI for x86 32-bit)
      * @brief The `switch_to` function must preserve these registers.
@@ -112,18 +114,20 @@ struct kstack_switch
 
     /* --- Execution Entry Point ---
      * When `switch_to` executes `ret`, this value is popped into EIP.
-     * - Existing thread: Holds the return address back to the caller of `switch_to`.
+     * - Existing thread: Holds the return address back to the caller of
+     * `switch_to`.
      * - New thread: Holds the address of the `kernel_thread` wrapper function.
      */
     void (*kthread)(threadfn fn, void *func_arg);
 
     /* --- Fake Stack Frame for kernel_thread() ---
-     * The following members act as the standard C calling convention stack frame
-     * for the `kernel_thread` function when a new thread is spawned.
+     * The following members act as the standard C calling convention stack
+     * frame for the `kernel_thread` function when a new thread is spawned.
      */
 
     /* * Dummy return address. `kernel_thread` should never return normally
-     * (it should call a thread_exit function instead). Thus, this value is unused.
+     * (it should call a thread_exit function instead). Thus, this value is
+     * unused.
      */
     void *unused_retaddr;
 
@@ -132,7 +136,8 @@ struct kstack_switch
      */
     threadfn fn;
 
-    /* * Argument 2 for `kernel_thread`: The parameter passed into the payload function.
+    /* * Argument 2 for `kernel_thread`: The parameter passed into the payload
+     * function.
      */
     void *fn_arg;
 };
